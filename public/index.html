@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>ALEPOKER · Póker con amigos</title>
-<meta name="description" content="Póker Texas Hold'em en línea: sube de nivel, avienta jitomatazos, manda regalos, pon tu música y platica por voz">
-<meta name="theme-color" content="#080b10">
+<meta name="description" content="Póker Texas Hold'em y Omaha en línea: torneos con trofeos, amigos, sube de nivel, avienta jitomatazos, manda regalos, pon tu música y platica por voz">
+<meta name="theme-color" content="#0a0507">
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -24,10 +24,8 @@
 <section id="auth" class="hidden">
   <div class="home">
     <div class="hero">
-      <div class="mark" id="heroMark"></div>
-      <h1><b>ALE</b>POKER</h1>
-      <p>Sube de nivel, avienta jitomatazos y gana fichas</p>
-      <div class="fan" id="fan"></div>
+      <img class="logo" src="/logo.jpg" alt="Alepoker">
+      <p>Torneos, trofeos, amigos y jitomatazos 🍅</p>
     </div>
     <div class="box">
       <div class="seg" id="authSeg"><button class="on" data-m="login">Entrar</button><button data-m="register">Crear cuenta</button></div>
@@ -61,9 +59,10 @@
 <section id="home" class="hidden">
   <div class="home wide">
     <div class="lobtop">
-      <div class="mark sm" id="lobMark"></div>
+      <img class="mark sm logo" src="/icon-192.png" alt="">
       <div class="word"><b>ALE</b>POKER</div>
       <div class="sp"></div>
+      <button class="ib" id="friendsBtn" title="Amigos">👥<span class="badge hidden" id="frBadge">0</span></button>
       <button class="ib" id="rankBtn" title="Ranking">🏆</button>
       <button class="ib" id="profBtn" title="Mi perfil">⚙️</button>
     </div>
@@ -72,7 +71,11 @@
     <div id="bonus"></div>
     <button class="btn gold hidden" id="resumeBtn" style="margin-bottom:14px"></button>
 
+    <div class="sect">Torneos <span id="tourNote"></span></div>
+    <div class="tours" id="tours"></div>
+
     <div class="sect">Mesas públicas <span id="onlineNow"></span></div>
+    <div class="seg gameseg" id="gameSeg"><button class="on" data-g="holdem">♠ Texas Hold'em</button><button data-g="omaha">♦ Omaha</button></div>
     <div class="tiers" id="tiers"></div>
 
     <div class="sect">Con tus amigos</div>
@@ -147,6 +150,10 @@
 <div id="profModal" class="overlay hidden"><div class="panel" id="profPanel"></div></div>
 <div id="rankModal" class="overlay hidden"><div class="panel" id="rankPanel"></div></div>
 <div id="lvlModal" class="overlay hidden"><div class="panel lvlup" id="lvlPanel"></div></div>
+<div id="friendsModal" class="overlay hidden"><div class="panel" id="friendsPanel"></div></div>
+<div id="inviteModal" class="overlay hidden"><div class="panel" id="invitePanel"></div></div>
+<div id="tourModal" class="overlay hidden"><div class="panel" id="tourPanel"></div></div>
+<div id="placeModal" class="overlay hidden"><div class="panel lvlup" id="placePanel"></div></div>
 <div id="deckModal" class="overlay hidden"><div class="panel">
   <h2>Elige tu baraja</h2>
   <div class="sub">Solo cambia cómo ves tú las cartas · sube de nivel para desbloquear más</div>
@@ -161,7 +168,7 @@
 </div></div>
 <div id="rules" class="overlay hidden"><div class="panel">
   <h2>¿Qué mano gana?</h2>
-  <div class="sub">De la más fuerte a la más débil. Juegas con tus 2 cartas + las 5 de la mesa: cuenta la mejor combinación de 5.</div>
+  <div class="sub">De la más fuerte a la más débil. <b>Texas Hold'em:</b> tus 2 cartas + las 5 de la mesa, cuenta la mejor combinación de 5.<br><b>Omaha:</b> te tocan 4 cartas y debes usar <b>exactamente 2</b> de ellas + 3 de la mesa. Lo más que puedes apostar es lo que hay en el bote.</div>
   <div class="ranks" id="ranks"></div>
   <button class="btn gold" style="margin-top:14px" data-close="#rules">Entendido</button>
 </div></div>
@@ -211,6 +218,7 @@
 <div id="voiceAudio" hidden></div>
 
 <script src="/decks.js"></script>
+<script src="/trophies.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
