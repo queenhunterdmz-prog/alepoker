@@ -181,8 +181,7 @@ function setTheme(id) { if (!themeOk(id)) return toast(`🔒 Se desbloquea en el
 /* ───────── Entrar / crear cuenta ───────── */
 let authMode = 'login';
 function initAuth() {
-  $('#heroMark').innerHTML = SPADE; $('#lobMark').innerHTML = SPADE; $('#emblem').innerHTML = `<div class="em">${SPADE}</div><b>ALEPOKER</b>`;
-  $('#fan').innerHTML = [{ r: 14, s: 's' }, { r: 13, s: 'h' }, { r: 12, s: 'c' }, { r: 11, s: 'd' }, { r: 10, s: 's' }].map((c, i) => `<div class="fanc" style="transform:rotate(${(i - 2) * 11}deg) translateY(${Math.abs(i - 2) * 5}px)">${cardHTML(c, { deck: 'clasica' })}</div>`).join('');
+  $('#emblem').innerHTML = `<div class="em">${SPADE}</div><b>ALEPOKER</b>`;
   $('#avatars').innerHTML = AVATARS.map(a => `<button data-a="${a}">${a}</button>`).join('');
   $('#avatars').onclick = e => { const b = e.target.closest('button'); if (!b) return; regAvatar = b.dataset.a; regPhoto = ''; renderRegPhoto(); };
   $('#emoToggle').onclick = () => $('#avatars').classList.toggle('hidden');
@@ -231,9 +230,10 @@ async function boot() {
   await restored;
   const j = await api('me', {}, true);
   if (j.error || !j.me) { hide('#home'); show('#auth'); return; }
-  CFG = { tiers: j.tiers, blinds: j.blinds, throws: j.throws, gifts: j.gifts, ice: j.ice };
+  CFG = { tiers: j.tiers, blinds: j.blinds, throws: j.throws, gifts: j.gifts, ice: j.ice, tourneys: j.tourneys || [], games: j.games || {}, points: j.points || [], seasonPrize: j.seasonPrize || [] };
   backupSync(j.me.rev);
   hide('#auth');
+  showNews();
   const q = new URLSearchParams(location.search).get('sala');
   if (ME.table) { code = ME.table; return connect(); }
   showHome();
@@ -243,9 +243,10 @@ function showHome() {
   S = null; code = null;
   hide('#game'); show('#home');
   renderHome(); renderDeckUI();
-  api('lobbies', {}, true).then(j => { if (j.lobbies) { LOB = j; renderTiers(); } });
+  refreshLobby();
 }
-let LOB = null;
+function refreshLobby() { return api('lobbies', {}, true).then(j => { if (j.lobbies) { LOB = j; LOB.off = j.now - Date.now(); renderTiers(); renderTours(); } }); }
+let LOB = null, GAME = localStorage.getItem('ap_game') === 'omaha' ? 'omaha' : 'holdem';
 function renderHome() {
   if (!ME) return;
   const span = Math.max(1, ME.xpNext - ME.xpLevel), f = Math.min(100, (ME.xp - ME.xpLevel) / span * 100);
@@ -266,18 +267,60 @@ function renderHome() {
   on('dailyBtn', async () => { const j = await api('daily'); if (j.got) { SFX.win(); coinRain(); toast(`+${fmt(j.got)} fichas 🎉`); renderHome(); } });
   on('rescueBtn', async () => { const j = await api('rescue'); if (j.got) { SFX.win(); toast(`+${fmt(j.got)} fichas 🙌`); renderHome(); } });
   if (ME.table) { show('#resumeBtn'); $('#resumeBtn').textContent = `↩ Volver a tu mesa ${ME.table}`; $('#resumeBtn').onclick = () => { code = ME.table; connect(); }; } else hide('#resumeBtn');
-  renderTiers();
+  $('#frBadge').textContent = ME.reqs || 0; $('#frBadge').classList.toggle('hidden', !ME.reqs);
+  renderTiers(); renderTours();
 }
 function renderTiers() {
   if (!ME || !CFG.tiers.length) return;
-  $('#onlineNow').textContent = LOB && LOB.online ? `· ${LOB.online} jugando ahora` : '';
+  $('#onlineNow').textContent = LOB && LOB.online ? `· ${LOB.online} en línea` : '';
+  $$('#gameSeg button').forEach(b => b.classList.toggle('on', b.dataset.g === GAME));
   $('#tiers').innerHTML = CFG.tiers.map(t => {
-    const lock = ME.level < t.lvl, info = LOB && LOB.lobbies[t.id];
+    const lock = ME.level < t.lvl, info = LOB && LOB.lobbies[`${GAME}:${t.id}`];
     return `<button class="tier t-${t.id} ${lock ? 'lock' : ''}" data-tier="${t.id}">
       <span class="te">${t.emoji}</span>
-      <span class="tt"><b>${t.name}</b><small>Ciegas ${fmt(t.sb)}/${fmt(t.bb)} · Entrada ${fmt(t.min)}–${fmt(t.max)}</small></span>
+      <span class="tt"><b>${t.name}${GAME === 'omaha' ? ' · Omaha' : ''}</b><small>Ciegas ${fmt(t.sb)}/${fmt(t.bb)} · Entrada ${fmt(t.min)}–${fmt(t.max)}</small></span>
       <span class="tr">${lock ? `🔒 Nivel ${t.lvl}` : info && info.players ? `👥 ${info.players}` : 'Jugar ›'}</span></button>`;
   }).join('');
+}
+
+/* ───────── Torneos ───────── */
+function renderTours() {
+  if (!ME || !CFG.tourneys || !CFG.tourneys.length) return;
+  const mine = LOB && LOB.mine;
+  $('#tourNote').textContent = ME.tpts ? `· ${ME.tpts} pts esta semana` : '· gana trofeos';
+  $('#tours').innerHTML = CFG.tourneys.map(t => {
+    const lock = ME.level < t.lvl, info = LOB && LOB.tours && LOB.tours[t.id];
+    const wait = info && info.waiting ? `<em class="live">✍️ ${info.waiting}/${t.seats} inscritos</em>` : '';
+    const won = ['oro', 'plata', 'bronce'].map(m => (ME.troph || {})[`${t.id}:${m}`] || 0);
+    return `<button class="tour tz-${t.id} ${lock ? 'lock' : ''}" data-tour="${t.id}">
+      <span class="tt-trophy">${trophySVG(t.id, 'oro')}</span>
+      <span class="tt-i"><b>${t.emoji} ${esc(t.name)}</b><small>${esc(t.desc)}</small>
+        <span class="tt-m"><span>🏆 Bolsa <b class="num">${fmt(t.pool)}</b></span><span>Entrada <b class="num">${fmt(t.fee)}</b></span><span>👥 ${t.seats}</span>${wait}</span>
+        ${won.some(Boolean) ? `<span class="tt-won">${won.map((n, i) => n ? `<i class="md m${i}">${['🥇', '🥈', '🥉'][i]}×${n}</i>` : '').join('')}</span>` : ''}</span>
+      <span class="tr">${lock ? `🔒 Nivel ${t.lvl}` : mine ? '' : 'Entrar ›'}</span></button>`;
+  }).join('');
+}
+function openTour(id) {
+  const t = CFG.tourneys.find(x => x.id === id); if (!t) return;
+  if (ME.level < t.lvl) return toast(`🔒 Este torneo se desbloquea en el nivel ${t.lvl}`);
+  if (LOB && LOB.mine) { code = LOB.mine; return connect(); }
+  const p = $('#tourPanel');
+  p.innerHTML = `<div class="tourhead tz-${t.id}"><div class="podium">${['plata', 'oro', 'bronce'].map(m => `<div class="pd pd-${m}">${trophySVG(t.id, m)}</div>`).join('')}</div></div>
+    <h2>${t.emoji} ${esc(t.name)}</h2><div class="sub">${esc(t.desc)} · ${CFG.games[t.game] || ''}</div>
+    <div class="paytable">${t.payout.map((v, i) => `<div class="py py${i}"><span>${['🥇 1º', '🥈 2º', '🥉 3º'][i]}</span><b class="num">${fmt(v)}</b><small>+ trofeo de ${['oro', 'plata', 'bronce'][i]} · ${CFG.points[i]} pts</small></div>`).join('')}</div>
+    <div class="tinfo2"><span>💵 Inscripción <b>${fmt(t.fee)}</b></span><span>💰 Fichas iniciales <b>${fmt(t.stack)}</b></span><span>⏫ Ciegas cada <b>${t.blindsEvery} min</b></span><span>👥 <b>${t.seats}</b> jugadores</span></div>
+    <div class="note">Empieza cuando se llena la mesa o a los 40 segundos (completamos con bots). Si no quedas entre los 3 primeros, igual ganas 1 punto por jugar. <b>Los 3 con más puntos de la semana se llevan el trofeo de Campeón</b> 👑</div>
+    <div class="two" style="margin-top:14px"><button class="btn dark" data-close="#tourModal">Cerrar</button><button class="btn gold" id="tourGo">Inscribirme · ${fmt(t.fee)}</button></div>`;
+  bindClose(p);
+  $('#tourGo').onclick = async () => {
+    if (ME.chips < t.fee) return toast(`Te faltan fichas: la inscripción cuesta ${fmt(t.fee)}`);
+    $('#tourGo').disabled = true;
+    const j = await api('tjoin', { id });
+    if ($('#tourGo')) $('#tourGo').disabled = false;
+    if (j.error) return;
+    hide('#tourModal'); code = j.code; connect();
+  };
+  show('#tourModal');
 }
 function openBuyin({ title, sub, min, max, bb, okText = 'Sentarme', onOk }) {
   const have = ME.chips, hi = Math.min(max, have);
@@ -310,20 +353,25 @@ function bindClose(root) { root.querySelectorAll('[data-close]').forEach(b => b.
 async function playTier(id) {
   const t = CFG.tiers.find(x => x.id === id); if (!t) return;
   if (ME.level < t.lvl) return toast(`🔒 Esta mesa se desbloquea en el nivel ${t.lvl}`);
-  openBuyin({ title: `${t.emoji} ${t.name}`, sub: `Ciegas ${fmt(t.sb)}/${fmt(t.bb)}`, min: t.min, max: t.max, bb: t.bb, onOk: async v => { const j = await api('play', { tier: id, buyin: v }); if (j.error) return false; code = j.code; connect(); } });
+  const g = GAME === 'omaha' ? ' · Omaha' : '';
+  openBuyin({ title: `${t.emoji} ${t.name}${g}`, sub: `Ciegas ${fmt(t.sb)}/${fmt(t.bb)}`, min: t.min, max: t.max, bb: t.bb, onOk: async v => { const j = await api('play', { tier: id, buyin: v, game: GAME }); if (j.error) return false; code = j.code; connect(); } });
 }
 function createPrivate() {
   const p = $('#buyinPanel');
+  let game = GAME;
   p.innerHTML = `<h2>Mesa privada</h2><div class="sub">Juega solo con tus amigos (y bots si quieres)</div>
+    <span class="lbl">Juego</span>
+    <div class="seg" id="pgSel"><button data-g="holdem" class="${game === 'holdem' ? 'on' : ''}">♠ Texas Hold'em</button><button data-g="omaha" class="${game === 'omaha' ? 'on' : ''}">♦ Omaha</button></div>
     <span class="lbl">Ciegas</span>
     <div class="chipsel" id="blSel">${CFG.blinds.map(([a, b]) => `<button data-sb="${a}" class="${a === 10 ? 'on' : ''}">${fmt(a)}/${fmt(b)}</button>`).join('')}</div>
     <div class="two" style="margin-top:16px"><button class="btn dark" data-close="#buyin">Cancelar</button><button class="btn gold" id="blOk">Siguiente</button></div>`;
   bindClose(p);
   let sb = 10;
+  $('#pgSel').onclick = e => { const b = e.target.closest('button'); if (!b) return; game = b.dataset.g; $$('#pgSel button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#blSel').onclick = e => { const b = e.target.closest('button'); if (!b) return; sb = +b.dataset.sb; $$('#blSel button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#blOk').onclick = () => {
     const bb = CFG.blinds.find(x => x[0] === sb)[1];
-    openBuyin({ title: 'Mesa privada', sub: `Ciegas ${fmt(sb)}/${fmt(bb)}`, min: bb * 20, max: bb * 200, bb, okText: 'Crear mesa', onOk: async v => { const j = await api('create', { sb, buyin: v }); if (j.error) return false; code = j.code; connect(); } });
+    openBuyin({ title: `Mesa privada${game === 'omaha' ? ' · Omaha' : ''}`, sub: `Ciegas ${fmt(sb)}/${fmt(bb)}`, min: bb * 20, max: bb * 200, bb, okText: 'Crear mesa', onOk: async v => { const j = await api('create', { sb, buyin: v, game }); if (j.error) return false; code = j.code; connect(); } });
   };
   show('#buyin');
 }
@@ -332,8 +380,12 @@ async function joinCode(c) {
   const j = await api('peek', { code: c });
   if (j.error) return;
   if (j.seated) { code = j.code; return connect(); }
+  if (j.tourney) {
+    if (!confirm(`${j.name}\nInscripción: ${fmt(j.fee)} fichas · ${j.players}/${j.seats} inscritos\n¿Te inscribes?`)) return;
+    const r = await api('join', { code: j.code }); if (r.error) return; code = r.code; return connect();
+  }
   const s = j.settings;
-  openBuyin({ title: esc(j.name), sub: `Mesa ${j.code} · Ciegas ${fmt(s.sb)}/${fmt(s.bb)} · ${j.players} jugando`, min: s.min, max: s.max, bb: s.bb, onOk: async v => { const r = await api('join', { code: j.code, buyin: v }); if (r.error) return false; code = r.code; connect(); } });
+  openBuyin({ title: esc(j.name), sub: `Mesa ${j.code}${j.game === 'omaha' ? ' · Omaha' : ''} · Ciegas ${fmt(s.sb)}/${fmt(s.bb)} · ${j.players} jugando`, min: s.min, max: s.max, bb: s.bb, onOk: async v => { const r = await api('join', { code: j.code, buyin: v }); if (r.error) return false; code = r.code; connect(); } });
 }
 
 /* ───────── Perfil y ranking ───────── */
@@ -343,6 +395,8 @@ function openProfile() {
   p.innerHTML = `<div class="pbig">${meAvatar('xl')}<i class="lvl big">${ME.level}</i></div>
     <h2>${esc(ME.name)}</h2><div class="sub">@${esc(ME.uname)} · Nivel ${ME.level} · ${titleOf(ME.level)}</div>
     <div class="stats"><div><b class="num">${fmt(ME.hands)}</b><small>Manos</small></div><div><b class="num">${fmt(ME.wins)}</b><small>Ganadas</small></div><div><b class="num">${fmt(ME.best)}</b><small>Mejor bote</small></div></div>
+    <div class="stats"><div><b class="num">${fmt(ME.tstats.played)}</b><small>Torneos</small></div><div><b class="num">${fmt(ME.tstats.won)}</b><small>Campeón</small></div><div><b class="num">${fmt(ME.tpts)}</b><small>Pts semana</small></div></div>
+    <div class="sect sm">🏆 Vitrina de trofeos</div>${cabinet(ME.troph)}
     ${gifts.length ? `<div class="sect sm">Regalos recibidos</div><div class="giftrow">${gifts.map(([e, n]) => `<span>${e}<b>${n}</b></span>`).join('')}</div>` : ''}
     <div class="sect sm">Editar perfil</div>
     <div class="two"><button class="btn dark" id="pfPhoto">📸 ${ME.photo ? 'Cambiar foto' : 'Poner foto'}</button><button class="btn dark" id="pfEmo">😎 Personaje</button></div>
@@ -362,17 +416,132 @@ function openProfile() {
   $('#pfOut').onclick = () => { if (confirm('¿Cerrar sesión en este celular?')) logout(); };
   show('#profModal');
 }
-async function openRanking() {
+// Vitrina: todos los trofeos ganados, del más valioso al menos
+function cabinet(troph, small) {
+  const order = ['semana', 'diamante', 'fuego', 'calavera', 'relampago'], metals = ['oro', 'plata', 'bronce'];
+  const items = [];
+  for (const k of order) for (const m of metals) { const n = (troph || {})[`${k}:${m}`]; if (n) items.push([k, m, n]); }
+  if (!items.length) return `<div class="cab empty"><div class="ghost">${trophySVG('relampago', 'oro')}</div><div class="note">Todavía no hay trofeos aquí. Quedar 1º, 2º o 3º en un torneo te da uno 🏆</div></div>`;
+  return `<div class="cab ${small ? 'sm' : ''}">${items.map(([k, m, n]) => `<div class="cab-i" title="${esc(trophyTitle(k + ':' + m))}">${trophySVG(k, m)}${n > 1 ? `<b class="cnt">×${n}</b>` : ''}<small>${esc(TROPHY_INFO[k].name)}</small></div>`).join('')}</div>`;
+}
+let rankMode = 'fichas';
+async function openRanking(mode) {
+  if (typeof mode === 'string') rankMode = mode;
   const p = $('#rankPanel');
-  p.innerHTML = '<h2>🏆 Ranking</h2><div class="sub">Los que más fichas tienen</div><div class="note">Cargando…</div>';
-  show('#rankModal');
-  const j = await api('ranking');
-  if (!j.ranking) return;
-  p.innerHTML = `<h2>🏆 Ranking</h2><div class="sub">Los que más fichas tienen</div><div class="plist">${j.ranking.map((u, i) => `
-    <div class="prow ${u.id === ME.id ? 'mine' : ''}"><span class="rkn">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span><span class="pa" style="background:${COLORS[i % 8]}">${u.photo ? `<img src="${uphoto(u.id, u.photo)}">` : u.avatar}</span>
-    <span class="nm">${esc(u.name)}<small>Nivel ${u.level} · ${titleOf(u.level)}</small></span><span class="num rkc">${fmt(u.total)}</span></div>`).join('')}</div>
+  const tabs = `<div class="seg seg3" id="rkSeg">${[['fichas', '💰 Fichas'], ['torneos', '🏁 Semana'], ['trofeos', '🏆 Trofeos']].map(([k, n]) => `<button data-m="${k}" class="${rankMode === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const subs = { fichas: 'Los que más fichas tienen', torneos: 'Puntos de torneo de esta semana · los 3 primeros ganan el trofeo de Campeón 👑', trofeos: 'Oro vale 3, plata 2 y bronce 1' };
+  p.innerHTML = `<h2>🏆 Ranking</h2>${tabs}<div class="sub">${subs[rankMode]}</div><div class="note">Cargando…</div>`;
+  const wire = () => { $('#rkSeg').onclick = e => { const b = e.target.closest('button'); if (b) openRanking(b.dataset.m); }; };
+  wire(); show('#rankModal');
+  const j = await api('ranking', { mode: rankMode });
+  if (!j.ranking || j.mode !== rankMode) return;
+  let extra = '';
+  if (rankMode === 'torneos') {
+    const left = Math.max(0, j.ends - Date.now()), d = Math.floor(left / 864e5), h = Math.floor(left % 864e5 / 36e5);
+    extra = `<div class="season"><div class="podium sm">${['plata', 'oro', 'bronce'].map(m => `<div class="pd pd-${m}">${trophySVG('semana', m)}</div>`).join('')}</div><div>La temporada cierra en <b>${d} d ${h} h</b><br><small>Premios: ${CFG.seasonPrize.map((v, i) => `${['🥇', '🥈', '🥉'][i]} ${fmt(v)}`).join(' · ')}</small></div></div>`;
+  }
+  const val = u => rankMode === 'torneos' ? `${fmt(u.tpts)} <small>pts</small>` : rankMode === 'trofeos' ? `${fmt(u.score)} <small>🏆</small>` : fmt(u.total);
+  const list = j.ranking.length ? j.ranking.map((u, i) => `
+    <div class="prow ${u.id === ME.id ? 'mine' : ''}" data-uid="${u.id}"><span class="rkn">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span><span class="pa" style="background:${COLORS[i % 8]}">${u.photo ? `<img src="${uphoto(u.id, u.photo)}">` : u.avatar}</span>
+    <span class="nm">${esc(u.name)}<small>Nivel ${u.level} · ${titleOf(u.level)}${u.tstats && u.tstats.won ? ` · 👑×${u.tstats.won}` : ''}</small></span><span class="num rkc">${val(u)}</span></div>`).join('')
+    : `<div class="note">${rankMode === 'torneos' ? 'Nadie ha jugado torneos esta semana. ¡Sé el primero!' : 'Todavía nadie tiene trofeos.'}</div>`;
+  p.innerHTML = `<h2>🏆 Ranking</h2>${tabs}<div class="sub">${subs[rankMode]}</div>${extra}<div class="plist">${list}</div>
     <button class="btn gold" data-close="#rankModal">Cerrar</button>`;
+  bindClose(p); wire();
+  p.querySelectorAll('[data-uid]').forEach(r => r.onclick = () => { if (r.dataset.uid !== ME.id) openUser(r.dataset.uid); });
+}
+// Perfil de cualquier jugador (desde ranking o amigos)
+async function openUser(uid) {
+  const j = await api('user', { uid }); if (!j.user) return;
+  const u = j.user, isF = (FR.friends || []).some(f => f.id === uid);
+  const p = $('#pmodalPanel');
+  p.innerHTML = `<div class="pbig" style="--c:${COLORS[3]}">${u.photo ? `<img src="${uphoto(u.id, u.photo)}">` : `<span class="emo xl">${u.avatar}</span>`}<i class="lvl big">${u.level}</i></div>
+    <h2>${esc(u.name)}</h2><div class="sub">Nivel ${u.level} · ${titleOf(u.level)}</div>
+    <div class="stats"><div><b class="num">${fmt(u.total)}</b><small>Fichas</small></div><div><b class="num">${fmt(u.tstats.played)}</b><small>Torneos</small></div><div><b class="num">${fmt(u.tpts)}</b><small>Pts semana</small></div></div>
+    <div class="sect sm">🏆 Vitrina</div>${cabinet(u.troph, true)}
+    ${isF ? '' : `<button class="btn gold" id="uAdd">➕ Agregar a mis amigos</button>`}
+    <button class="btn dark" data-close="#pmodal">Cerrar</button>`;
   bindClose(p);
+  const b = $('#uAdd'); if (b) b.onclick = async () => { const r = await api('fadd', { uid }); if (r.msg) { toast(r.msg); FR = r; hide('#pmodal'); } };
+  show('#pmodal');
+}
+
+/* ───────── Amigos ───────── */
+let FR = { friends: [], requests: [] };
+async function openFriends(inviteMode) {
+  const p = $('#friendsPanel');
+  const draw = () => {
+    const inv = inviteMode && S;
+    const reqs = FR.requests || [];
+    p.innerHTML = `<h2>👥 ${inv ? 'Invitar amigos' : 'Mis amigos'}</h2>
+      <div class="sub">${inv ? `Mándales invitación a tu mesa <b>${esc(S.name)}</b>` : 'Agrégalos con su usuario y juega con ellos'}</div>
+      <form class="joinrow addf" id="fAddForm"><input class="field" id="fAddIn" maxlength="17" placeholder="usuario de tu amigo" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn gold">Agregar</button></form>
+      ${reqs.length ? `<div class="sect sm">Solicitudes (${reqs.length})</div><div class="plist">${reqs.map(r => `<div class="prow"><span class="pa" style="background:${COLORS[2]}">${r.photo ? `<img src="${uphoto(r.id, r.photo)}">` : r.avatar}</span><span class="nm">${esc(r.name)}<small>quiere ser tu amigo</small></span><button class="fbtn ok" data-acc="${r.id}">Aceptar</button><button class="x" data-dec="${r.id}">✕</button></div>`).join('')}</div>` : ''}
+      <div class="sect sm">Amigos (${FR.friends.length})</div>
+      <div class="plist">${FR.friends.length ? FR.friends.map(f => {
+        const w = f.where;
+        const st = f.online ? (w ? (w.kind === 'tourney' ? `🏁 En ${esc(w.name)}` : `🃏 Jugando en ${esc(w.name)}`) : '🟢 En el lobby') : '⚫ Desconectado';
+        let act = '';
+        if (inv) act = f.online ? `<button class="fbtn" data-inv="${f.id}">Invitar</button>` : '';
+        else if (w && w.joinable && w.code !== (S && S.code)) act = `<button class="fbtn ok" data-go="${w.code}">Ir</button>`;
+        return `<div class="prow ${f.online ? '' : 'offf'}" data-u="${f.id}"><span class="pa" style="background:${COLORS[f.name.length % 8]}">${f.photo ? `<img src="${uphoto(f.id, f.photo)}">` : f.avatar}<i class="odot ${f.online ? 'on' : ''}"></i></span><span class="nm">${esc(f.name)}<small>${st}${f.level ? ` · Nv ${f.level}` : ''}</small></span>${act}</div>`;
+      }).join('') : '<div class="note">Todavía no tienes amigos agregados. Escribe arriba su <b>usuario</b> (el que usan para entrar), o toca a un jugador en la mesa y dale "Agregar amigo".</div>'}</div>
+      ${inv ? '<button class="btn dark" id="fShare">🔗 Mandar link por WhatsApp</button>' : `<div class="note">Tu usuario es <b>@${esc(ME.uname)}</b> · pásaselo a tus amigos</div>`}
+      <button class="btn gold" data-close="#friendsModal" style="margin-top:10px">Listo</button>`;
+    bindClose(p);
+    $('#fAddForm').onsubmit = async e => { e.preventDefault(); const v = $('#fAddIn').value.trim(); if (!v) return; const r = await api('fadd', { uname: v }); if (r.msg) { toast(r.msg); FR = r; draw(); } };
+    p.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { const r = await api('faccept', { uid: b.dataset.acc }); if (r.friends) { FR = r; toast(r.msg); draw(); ME.reqs = r.requests.length; renderHome(); } });
+    p.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { const r = await api('fdecline', { uid: b.dataset.dec }); if (r.friends) { FR = r; draw(); ME.reqs = r.requests.length; renderHome(); } });
+    p.querySelectorAll('[data-inv]').forEach(b => b.onclick = async () => { b.disabled = true; const r = await api('finvite', { uid: b.dataset.inv }); if (r.msg) { toast(r.msg); b.textContent = 'Enviada ✓'; } else b.disabled = false; });
+    p.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { hide('#friendsModal'); if (S) leaveThen(() => joinCode(b.dataset.go)); else joinCode(b.dataset.go); });
+    p.querySelectorAll('.prow[data-u] .nm').forEach(n => n.onclick = () => openUser(n.parentNode.dataset.u));
+    const sh = $('#fShare'); if (sh) sh.onclick = whatsapp;
+  };
+  draw(); show('#friendsModal');
+  const r = await api('friends', {}, true);
+  if (r.friends) { FR = r; draw(); }
+}
+async function leaveThen(fn) { const j = await api('leave'); leaveGame(); if (!j.me) await api('me', {}, true); showHome(); fn(); }
+
+/* ───────── Invitaciones que llegan ───────── */
+const seenInv = new Set();
+function showInvites(list) {
+  const fresh = (list || []).filter(x => !seenInv.has(x.code + x.from + x.ts) && (!S || S.code !== x.code));
+  if (!fresh.length) return;
+  const x = fresh[fresh.length - 1];
+  fresh.forEach(i => seenInv.add(i.code + i.from + i.ts));
+  SFX.gift(); if (navigator.vibrate) try { navigator.vibrate([80, 60, 80]); } catch (e) {}
+  const p = $('#invitePanel');
+  p.innerHTML = `<div class="invbig">${x.avatar || '🃏'}</div><h2>¡${esc(x.fromName)} te invita!</h2>
+    <div class="sub">a ${x.tourney ? 'su torneo' : 'su mesa'} <b>${esc(x.name)}</b>${x.game === 'omaha' && !/omaha/i.test(x.name) ? ' · Omaha' : ''}</div>
+    <div class="two"><button class="btn dark" data-close="#inviteModal">Ahora no</button><button class="btn gold" id="invGo">¡Vamos! 🃏</button></div>`;
+  bindClose(p);
+  $('#invGo').onclick = () => { hide('#inviteModal'); if (S) { const m = me(); if (m && m.inHand && !m.folded && BETTING.includes(S.phase) && !confirm('Estás jugando una mano: si te vas, la pierdes. ¿Ir?')) return; leaveThen(() => joinCode(x.code)); } else joinCode(x.code); };
+  show('#inviteModal');
+}
+// En el lobby revisamos invitaciones y solicitudes cada pocos segundos
+setInterval(async () => {
+  if (!AUTH || !ME || S || document.hidden || $('#home').classList.contains('hidden')) return;
+  const j = await api('inbox', {}, true);
+  if (j.invites) showInvites(j.invites);
+  if (j.reqs !== undefined && j.reqs !== ME.reqs) { if (j.reqs > (ME.reqs || 0)) toast('📨 Tienes una solicitud de amistad'); ME.reqs = j.reqs; renderHome(); }
+  if (Date.now() - (window._lobT || 0) > 15000) { window._lobT = Date.now(); refreshLobby(); }
+}, 7000);
+
+/* ───────── Noticias (trofeo de la semana) ───────── */
+function showNews() {
+  const n = (ME.news || []).filter(x => x.t === 'trophy');
+  if (!n.length) return;
+  const x = n[n.length - 1];
+  const [k, m] = x.trophy.split(':');
+  showTrophy({ key: k, metal: m, title: x.title, text: x.text });
+  api('newsok', {}, true); ME.news = [];
+}
+function showTrophy({ key, metal, title, text }) {
+  const p = $('#placePanel');
+  p.innerHTML = `<div class="trbig">${trophySVG(key, metal, { cls: 'spin' })}<div class="rays"></div></div><h2>${title}</h2><div class="sub">${text}</div>
+    <div class="note">Ya está en tu vitrina 🏆</div><button class="btn gold" data-close="#placeModal">¡Lo máximo!</button>`;
+  bindClose(p); show('#placeModal'); SFX.level(); confetti(120); coinRain();
 }
 
 /* ───────── Conexión con la mesa (long-polling) ───────── */
@@ -447,6 +616,7 @@ function onState(st) {
   }
   syncMusic(); voiceSync();
   if (musicOpen) renderMusic();
+  if (st.inbox && st.inbox.length) showInvites(st.inbox);
 }
 function runPre() {
   const m = me(), toCall = S.currentBet - m.bet, p = pre; pre = null;
@@ -467,10 +637,18 @@ function render() {
   wrap.style.setProperty('--mw', Math.max(22, Math.min(vmin * .058, 34)) + 'px');
   $('#mine').style.setProperty('--myw', Math.max(62, Math.min(vmin * .18, 96)) + 'px');
   $('#tCode').textContent = S.isPublic ? S.name : `${S.name} · ${S.code}`;
-  $('#tMeta').textContent = `Ciegas ${fmt(S.settings.sb)}/${fmt(S.settings.bb)}${S.handNo ? ' · Mano #' + S.handNo : ''}`;
+  $('#tMeta').textContent = metaText();
   renderLobby(); renderSeats(portrait, W, H); renderCenter(); renderMine(); renderDrawer(); renderNowPlaying();
 }
 
+function mmss(ms) { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function metaText() {
+  const g = S.game === 'omaha' && !/omaha/i.test(S.name) ? 'Omaha · ' : '';
+  const T = S.tourney;
+  if (T && S.started && !T.finished) return `Nv ${T.level} · ${fmt(S.settings.sb)}/${fmt(S.settings.bb)}${T.next ? ` · ⏫ ${mmss(T.nextAt - now())}` : ''} · 👥 ${T.alive}/${T.total}`;
+  if (T && !S.started) return `${g}Inscripción ${fmt(T.fee)} · empieza en ${mmss(T.startsAt - now())}`;
+  return `${g}Ciegas ${fmt(S.settings.sb)}/${fmt(S.settings.bb)}${S.handNo ? ' · Mano #' + S.handNo : ''}`;
+}
 function seatPos(k, portrait, N) {
   const th = k * 2 * Math.PI / Math.max(2, N);
   const rx = portrait ? 40 : 41.5, ry = portrait ? 43 : 41;
@@ -500,7 +678,7 @@ function renderSeats(portrait, W, H) {
     const s = order[k], p = S.seats[s];
     const { x, y, th } = seatPos(k, portrait, N);
     const isMe = p.id === S.me, winner = sd && sd.wonBy && sd.wonBy[p.id] && S.phase === 'showdown';
-    const cls = ['seat', isMe && 'me', S.turn === s && BETTING.includes(S.phase) && 'turn', p.folded && 'folded', (!p.online || p.sitOut) && 'away', winner && 'winner', Array.isArray(p.cards) && !isMe && 'reveal', talking.has(p.id) && 'talk'].filter(Boolean).join(' ');
+    const cls = ['seat', isMe && 'me', S.turn === s && BETTING.includes(S.phase) && 'turn', p.folded && 'folded', (!p.online || p.sitOut) && 'away', p.out && 'outp', winner && 'winner', Array.isArray(p.cards) && !isMe && 'reveal', talking.has(p.id) && 'talk'].filter(Boolean).join(' ');
     let holes = '';
     if (!isMe && p.cards) {
       const fx = ((50 - x) / 100 * W).toFixed(0), fy = ((cyc - y) / 100 * H).toFixed(0);
@@ -508,13 +686,14 @@ function renderSeats(portrait, W, H) {
       else holes = Array.from({ length: p.cards }, (_, i) => cardHTML(null, { deck: curDeck(), cls: cardCls(`${S.handNo}-h${s}-${i}`), style: `--fx:${fx}px;--fy:${fy}px;--dd:${(k * 60 + i * 260)}ms` })).join('');
     }
     let pill = pillFor(p);
+    if (!pill && p.out) pill = `<div class="pill outpill">${p.out <= 3 ? ['🥇', '🥈', '🥉'][p.out - 1] : '💀'} ${p.out}º</div>`;
     if (!pill && p.sitOut && !p.inHand) pill = '<div class="pill">Descansando</div>';
     else if (!pill && !p.inHand && S.started && BETTING.includes(S.phase) && p.chips > 0) pill = '<div class="pill">Siguiente mano</div>';
     const chat = recent[p.id];
     const bubble = chat ? `<div class="bubble ${/^(\p{Extended_Pictographic}|\uFE0F|\u200D|\s){1,6}$/u.test(chat.text) ? 'emoji' : ''}">${esc(chat.text)}</div>` : '';
     const sp = splats[s] && splats[s].until > Date.now() ? `<div class="splat sp-${splats[s].item}"><b>${splats[s].e}</b><i></i><i></i><i></i><i></i></div>` : '';
     html += `<div class="${cls}" data-seat="${s}" data-id="${p.id}" style="left:${x}%;top:${y}%">${bubble}
-      <div class="holes">${holes}</div>
+      <div class="holes ${(Array.isArray(p.cards) ? p.cards.length : p.cards) > 2 ? 'h4' : ''}">${holes}</div>
       <div class="av" style="--c:${COLORS[s]}"><svg class="ring" viewBox="0 0 68 68"><circle class="bgc" cx="34" cy="34" r="30"/><circle class="fg" cx="34" cy="34" r="30" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="0"/></svg>
         <div class="pic">${avatarInner(p)}</div>${sp}<i class="lvl">${p.level}</i>${p.gift ? `<i class="gift">${p.gift}</i>` : ''}${p.bot ? '<i class="tagbot">BOT</i>' : ''}${!p.online ? '<i class="offl">📵</i>' : ''}${p.voice ? `<i class="vc ${p.mic ? '' : 'off'}">${p.mic ? '🎙️' : '🔇'}</i>` : ''}</div>
       <div class="plate"><span class="n">${esc(p.name)}${p.id === S.hostId ? ' 👑' : ''}</span><span class="s num"><i class="chip y"></i>${p.allIn && p.chips === 0 ? 'ALL-IN' : fmt(p.chips)}</span></div>
@@ -539,7 +718,8 @@ function renderCenter() {
       const names = r.winners.map(id => { const q = S.seats.find(x => x && x.id === id); return q ? esc(q.name) : '?'; }).join(' y ');
       ban += r.hand ? `<div><span class="w">🏆 ${names} ${r.winners.length > 1 ? 'reparten' : 'gana'} <span class="num">${fmt(r.amount)}</span>${r.side ? ' · bote extra' : ''}</span><span class="h">${esc(r.hand)}</span></div>` : `<span class="w">🏆 ${names} se lleva <span class="num">${fmt(r.amount)}</span></span>`;
     }
-  } else if (S.phase === 'waiting') ban = '<span class="info">Esperando jugadores con fichas…</span>';
+  } else if (S.phase === 'finished' && S.tourney) ban = `<span class="w">🏁 Terminó el torneo</span>`;
+  else if (S.phase === 'waiting') ban = '<span class="info">Esperando jugadores con fichas…</span>';
   else if (S.phase === 'lobby' && S.isPublic) ban = '<span class="info">Preparando la mesa…</span>';
   else if (S.revealAll && BETTING.includes(S.phase)) ban = '<span class="w allin">ALL-IN · cartas boca arriba</span>';
   const bn = $('#banner'); if (bn._h !== ban) { bn._h = ban; bn.innerHTML = ban; }
@@ -550,20 +730,21 @@ function renderMine() {
   let cards = '';
   if (Array.isArray(m.cards)) cards = m.cards.map((c, i) => card(c, cardCls(`${S.handNo}-m${i}`, c) + (m.folded ? ' dim' : ''))).join('');
   const hn = m.folded ? 'Te retiraste' : (S.phase === 'showdown' && S.showdown && S.showdown.hands[m.id] ? S.showdown.hands[m.id].name : (S.myHand || ''));
-  const acct = S.account ? `<div class="mystack sm">Cuenta <b>${fmt(S.account.chips)}</b></div>` : '';
-  const top = `<div class="myrow"><div class="mycards">${cards}</div><div class="myinfo">${hn ? `<div class="hand">${esc(hn)}</div>` : ''}<div class="mystack">En mesa <b>${fmt(m.chips)}</b></div>${acct}</div></div>`;
+  const acct = S.tourney ? `<div class="mystack sm">🏆 Bolsa <b>${fmt(S.tourney.pool)}</b></div>` : S.account ? `<div class="mystack sm">Cuenta <b>${fmt(S.account.chips)}</b></div>` : '';
+  const top = `<div class="myrow"><div class="mycards ${Array.isArray(m.cards) && m.cards.length > 2 ? 'm4' : ''}">${cards}</div><div class="myinfo">${hn ? `<div class="hand">${esc(hn)}</div>` : ''}<div class="mystack">En mesa <b>${fmt(m.chips)}</b></div>${acct}</div></div>`;
   let bottom = '';
   const canShow = S.phase === 'showdown' && m.inHand && Array.isArray(m.cards) && m.cards.length && !m.shown && !(S.showdown && S.showdown.reveal.includes(m.id));
-  if (S.phase === 'lobby' && !S.isPublic) bottom = '<div class="status">Esperando que empiece la partida…</div>';
+  if (S.tourney && (S.tourney.finished || m.out)) bottom = tourStatus(m);
+  else if (S.phase === 'lobby' && !S.isPublic) bottom = '<div class="status">Esperando que empiece la partida…</div>';
   else if (isMyTurn()) {
-    const toCall = S.currentBet - m.bet, maxT = m.bet + m.chips, minT = Math.min(S.currentBet + S.minRaise, maxT);
+    const toCall = S.currentBet - m.bet, maxT = myMax(m), minT = Math.min(S.currentBet + S.minRaise, maxT);
     const canRaise = S.canRaise && maxT > S.currentBet;
     if (raiseOpen && canRaise) {
       if (raiseVal < minT || raiseVal > maxT) raiseVal = minT;
       bottom = `<div class="raisebox">
         <div class="rtop"><button id="rMinus">−</button><div class="rval"><small>${S.currentBet === 0 ? 'APOSTAR' : 'SUBIR A'}</small><span class="num" id="rVal">${fmt(raiseVal)}</span></div><button id="rPlus">+</button></div>
         <input type="range" id="rRange" min="${minT}" max="${maxT}" step="${S.settings.sb}" value="${raiseVal}">
-        <div class="quick"><button data-q="min">Mín</button><button data-q=".5">½ Bote</button><button data-q=".75">¾ Bote</button><button data-q="1">Bote</button><button data-q="all">All-in</button></div>
+        ${S.game === 'omaha' ? '<div class="plnote">Omaha: lo máximo es el tamaño del bote</div>' : ''}<div class="quick"><button data-q="min">Mín</button><button data-q=".5">½ Bote</button><button data-q=".75">¾ Bote</button><button data-q="1">Bote</button>${maxT >= m.bet + m.chips ? '<button data-q="all">All-in</button>' : ''}</div>
         <div class="rgo"><button class="cancel" id="rCancel">Cancelar</button><button class="a-raise" id="rGo">Confirmar</button></div></div>`;
     } else {
       const callLbl = toCall <= 0 ? 'Pasar' : (toCall >= m.chips ? 'All-in' : 'Igualar'), callAmt = toCall <= 0 ? '' : `<small>${fmt(Math.min(toCall, m.chips))}</small>`;
@@ -579,7 +760,7 @@ function renderMine() {
   } else {
     let msg = '';
     if (canShow) msg = `<button class="btn gold" id="showBtn">👀 Mostrar mis cartas</button>`;
-    else if (m.chips === 0 && !(m.inHand && !m.folded && BETTING.includes(S.phase))) msg = `Te quedaste sin fichas en la mesa <button class="btn gold" id="rebuyBtn">Recomprar</button>`;
+    else if (m.chips === 0 && !(m.inHand && !m.folded && BETTING.includes(S.phase))) msg = S.tourney ? 'Esperando el resultado…' : `Te quedaste sin fichas en la mesa <button class="btn gold" id="rebuyBtn">Recomprar</button>`;
     else if (m.sitOut) msg = `Estás descansando ☕ <button class="btn gold" id="backBtn">Volver a jugar</button>`;
     else if (S.phase === 'waiting') msg = S.isPublic ? 'Esperando jugadores…' : `Esperando más jugadores… <button class="btn dark" id="invite2">Invitar amigos</button>`;
     else if (S.phase === 'showdown') msg = 'Siguiente mano en un momento…';
@@ -596,7 +777,8 @@ function bindMine() {
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
   on('aFold', () => { const m = me(); if (S.currentBet - m.bet <= 0 && !confirm('Puedes pasar sin pagar. ¿Seguro que te quieres retirar?')) return; api('act', { type: 'fold' }); });
   on('aCall', () => { const m = me(); api('act', { type: S.currentBet - m.bet > 0 ? 'call' : 'check' }); });
-  on('aRaise', () => { const m = me(); raiseOpen = true; raiseVal = Math.min(S.currentBet + S.minRaise, m.bet + m.chips); renderMine(); });
+  on('aRaise', () => { const m = me(); raiseOpen = true; raiseVal = Math.min(S.currentBet + S.minRaise, myMax(m)); renderMine(); });
+  on('tLeave', leave); on('tAgain', async () => { const id = S.tourney.id; const j = await api('leave'); leaveGame(); if (!j.me) await api('me', {}, true); showHome(); openTour(id); });
   on('rCancel', () => { raiseOpen = false; renderMine(); });
   on('rGo', () => { raiseOpen = false; api('act', { type: 'raise', amount: raiseVal }); });
   on('showBtn', () => api('show'));
@@ -604,7 +786,7 @@ function bindMine() {
   $$('[data-pre]').forEach(b => b.onclick = () => { pre = pre === b.dataset.pre ? null : b.dataset.pre; preHand = S.handNo; renderMine(); });
   const r = $('#rRange');
   if (r) {
-    const m = me(), maxT = m.bet + m.chips, minT = +r.min, step = S.settings.sb;
+    const m = me(), maxT = myMax(m), minT = +r.min, step = S.settings.sb;
     const set = v => { r.value = Math.max(minT, Math.min(maxT, v)); upd(); };
     const upd = () => { raiseVal = +r.value; const f = (r.value - r.min) / ((r.max - r.min) || 1) * 100; r.style.setProperty('--f', f + '%'); $('#rVal').textContent = raiseVal >= maxT ? 'ALL-IN ' + fmt(maxT) : fmt(raiseVal); };
     r.oninput = upd; upd();
@@ -616,6 +798,15 @@ function bindMine() {
     });
   }
 }
+const myMax = m => Math.min(m.bet + m.chips, S.maxRaise || m.bet + m.chips);
+function tourStatus(m) {
+  const T = S.tourney, res = (T.results || []).slice().sort((a, b) => a.place - b.place);
+  const mine = m.out || (T.finished ? (res.find(r => r.seat === m.seat && !r.bot) || {}).place : 0);
+  const top = res.filter(r => r.place <= 3).map(r => `<span class="tp tp${r.place}">${['🥇', '🥈', '🥉'][r.place - 1]} ${esc(r.name)} <b class="num">+${fmt(r.prize)}</b></span>`).join('');
+  const head = mine ? (mine <= 3 ? `¡Quedaste en <b>${mine}º lugar</b>! 🏆` : `Quedaste en el lugar <b>${mine}º</b> · +1 punto`) : 'Terminó el torneo';
+  return `<div class="status tstat"><div>${head}${!T.finished ? ` · quedan ${T.alive}` : ''}</div>${top ? `<div class="tpod">${top}</div>` : ''}
+    <div class="two"><button class="btn dark" id="tLeave">Salir</button><button class="btn gold" id="tAgain">Jugar otro ${T.emoji}</button></div></div>`;
+}
 function rebuy() {
   const st = S.settings;
   openBuyin({ title: 'Recomprar fichas', sub: `Ciegas ${fmt(st.sb)}/${fmt(st.bb)}`, min: st.min, max: st.max, bb: st.bb, okText: 'Recomprar', onOk: async v => { const j = await api('rebuy', { amount: v }); if (j.error) return false; } });
@@ -626,6 +817,8 @@ function renderLobby() {
   show('#lobby');
   const panel = $('#lobbyPanel');
   if (panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+  if (S.tourney) return renderTourLobby(panel);
+  panel._k = null;
   const isHost = S.hostId === S.me, host = S.seats.find(p => p && p.id === S.hostId), n = S.seats.filter(Boolean).length;
   const list = S.seats.filter(Boolean).map(p => `<div class="prow"><span class="pa" style="background:${COLORS[p.seat]}">${avatarInner(p)}</span><span class="nm">${esc(p.name)}${p.id === S.me ? ' (tú)' : ''}<small>Nivel ${p.level} · ${fmt(p.chips)} fichas</small></span>${p.id === S.hostId ? '<span class="tg">ANFITRIÓN</span>' : ''}${p.bot ? '<span class="tg">BOT</span>' : ''}${!p.online ? '<span class="tg">📵</span>' : ''}${isHost && p.id !== S.me ? `<button class="x" data-kick="${p.id}">✕</button>` : ''}</div>`).join('');
   panel.innerHTML = `
@@ -648,6 +841,25 @@ function renderLobby() {
   on('deckL', () => show('#deckModal')); on('rulesL', () => show('#rules')); on('leaveL', leave);
 }
 
+function renderTourLobby(panel) {
+  const T = S.tourney, ps = S.seats.filter(Boolean), n = ps.length;
+  const list = ps.map(p => `<div class="prow"><span class="pa" style="background:${COLORS[p.seat]}">${avatarInner(p)}</span><span class="nm">${esc(p.name)}${p.id === S.me ? ' (tú)' : ''}<small>Nivel ${p.level}</small></span>${!p.online ? '<span class="tg">📵</span>' : ''}</div>`).join('');
+  const empty = Array.from({ length: Math.max(0, T.seats - n) }, () => '<div class="prow ghostrow"><span class="pa">?</span><span class="nm">Lugar libre<small>si nadie llega, entra un bot</small></span></div>').join('');
+  const key = `${T.id}|${n}|${ps.map(p => p.id + p.online).join()}`;
+  if (panel._k === key) return; panel._k = key;
+  panel.innerHTML = `
+    <div class="tourhead tz-${T.id}"><div class="podium">${['plata', 'oro', 'bronce'].map(m => `<div class="pd pd-${m}">${trophySVG(T.id, m)}</div>`).join('')}</div></div>
+    <h2>${T.emoji} ${esc(T.name)}</h2>
+    <div class="sub">Empieza en <b class="num" id="tourCount">${mmss(T.startsAt - now())}</b> o cuando se llene la mesa</div>
+    <div class="paytable">${T.payout.map((v, i) => `<div class="py py${i}"><span>${['🥇 1º', '🥈 2º', '🥉 3º'][i]}</span><b class="num">${fmt(v)}</b></div>`).join('')}</div>
+    <span class="lbl" style="margin-top:14px">Inscritos · ${n}/${T.seats} · Fichas iniciales ${fmt(T.stack)}</span>
+    <div class="plist">${list}${empty}</div>
+    <div class="two" style="margin-top:12px"><button class="btn dark" id="tInvite">👥 Invitar amigos</button><button class="btn wa" id="waLink">WhatsApp</button></div>
+    <button class="btn dark" id="leaveL" style="margin-top:10px;color:var(--muted)">Cancelar inscripción (te devolvemos ${fmt(T.fee)})</button>`;
+  const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
+  on('tInvite', () => openFriends(true)); on('waLink', whatsapp); on('leaveL', leave);
+}
+
 /* ───────── Perfil de otro jugador: lanzar cosas y regalar ───────── */
 async function openPlayer(id) {
   const p = S && S.seats.find(x => x && x.id === id); if (!p) return;
@@ -662,12 +874,14 @@ async function openPlayer(id) {
     <div class="sect sm">Mándale un regalo 🎁</div><div class="items">${grid(CFG.gifts, 'gift')}</div>
     ${!p.bot ? `<div class="sect sm">Regalarle fichas</div><div class="joinrow"><input class="field" id="gcAmt" type="number" min="100" step="100" placeholder="Cantidad" style="letter-spacing:0"><button class="btn gold" id="gcBtn">Regalar</button></div>` : ''}
     <div class="note">Se pagan con las fichas de tu cuenta: tienes <b>${fmt(chips)}</b></div>`}
+    ${!isMe && !p.bot && p.uid ? `<button class="btn dark" id="pmFriend" style="margin-top:12px">➕ Agregar amigo</button>` : ''}
     <button class="btn dark" style="margin-top:14px" data-close="#pmodal">Cerrar</button>`;
   bindClose(panel);
   panel.querySelectorAll('.itm').forEach(b => b.onclick = async () => {
     const j = await api(b.dataset.k, { to: p.id, item: b.dataset.i });
     if (!j.error) hide('#pmodal');
   });
+  const fb = $('#pmFriend'); if (fb) fb.onclick = async () => { const r = await api('fadd', { uid: p.uid }); if (r.msg) { toast(r.msg); FR = r; fb.disabled = true; fb.textContent = 'Solicitud enviada ✓'; } };
   const gb = $('#gcBtn');
   if (gb) gb.onclick = async () => { const amt = +$('#gcAmt').value; if (!amt) return toast('Escribe cuántas fichas'); if (!confirm(`¿Regalarle ${fmt(amt)} fichas de tu cuenta a ${p.name}?`)) return; const j = await api('givechips', { to: p.id, amount: amt }); if (!j.error) { hide('#pmodal'); toast(`Le regalaste ${fmt(amt)} fichas 💰`); } };
   show('#pmodal');
@@ -723,6 +937,13 @@ function playAnim(a) {
     return;
   }
   if (a.t === 'show') return;
+  if (a.t === 'place') {
+    if (a.to === S.mySeat) {
+      if (a.trophy) { const [k, m] = a.trophy.split(':'); showTrophy({ key: k, metal: m, title: `¡${a.place}º lugar en la ${esc(a.tname)}!`, text: `Ganaste <b>${fmt(a.prize)} fichas</b> y <b>${a.pts} puntos</b> para el ranking de la semana` }); }
+      else { toast(`Quedaste en el lugar ${a.place}º · +${a.pts} punto. ¡A la próxima! 💪`, 4000); }
+    } else { const p = S.seats[a.to]; if (p) toast(a.place <= 3 ? `🏆 ${esc(p.name)} queda en ${a.place}º lugar` : `💀 ${esc(p.name)} queda fuera (${a.place}º)`); }
+    return;
+  }
   const fromEl = seatEl(a.from), toEl = seatEl(a.to);
   if (!toEl) return;
   const tR = toEl.querySelector('.av').getBoundingClientRect();
@@ -969,12 +1190,13 @@ function openMenu() {
   if (VO.on) items.push([ICON.mic, 'Salir del chat de voz', () => { voiceLeave(); toast('Saliste del chat de voz'); }]);
   items.push('-');
   if (m && S.phase !== 'lobby') items.push(m.sitOut ? [ICON.play, 'Volver a jugar', () => api('back')] : [ICON.pause, 'Descansar (no me repartan)', () => api('sitout')]);
-  if (m && m.chips === 0) items.push([ICON.coin, 'Recomprar fichas', rebuy]);
+  if (m && m.chips === 0 && !S.tourney) items.push([ICON.coin, 'Recomprar fichas', rebuy]);
   if (isHost && S.phase !== 'lobby') {
     items.push([ICON.bot, 'Agregar un bot', () => api('addbot')]);
     S.seats.filter(p => p && p.bot).forEach(p => items.push([ICON.x, `Quitar a ${p.name} (bot)`, () => api('kick', { id: p.id })]));
   }
-  if (!S.isPublic) items.push([ICON.share, 'Invitar amigos', invite]);
+  if (!S.tourney || !S.started) items.push([ICON.share, 'Invitar a mis amigos', () => openFriends(true)]);
+  if (!S.isPublic) items.push([ICON.share, 'Mandar link de la mesa', invite]);
   items.push('-');
   items.push([ICON.exit, 'Salir de la mesa', leave]);
   const menu = $('#menu');
@@ -984,10 +1206,15 @@ function openMenu() {
 }
 async function leave() {
   const m = me();
-  if (m && m.inHand && !m.folded && BETTING.includes(S.phase) && !confirm('Estás jugando una mano: si te sales, la pierdes. ¿Salir?')) return;
+  const T = S && S.tourney, started = S && S.started, alive = T && started && !T.finished && m && !m.out;
+  if (alive) { if (!confirm('El torneo sigue: si te sales, tus fichas se quedan en la mesa y se irán gastando en ciegas. Puedes volver mientras no te eliminen. ¿Salir?')) return; }
+  else if (m && m.inHand && !m.folded && BETTING.includes(S.phase) && !confirm('Estás jugando una mano: si te sales, la pierdes. ¿Salir?')) return;
   const j = await api('leave');
   leaveGame(); if (!j.me) await api('me', {}, true);
-  showHome(); toast('Tus fichas regresaron a tu cuenta 💰');
+  showHome();
+  if (!T) toast('Tus fichas regresaron a tu cuenta 💰');
+  else if (!started) toast('Cancelaste tu inscripción: te devolvimos las fichas 💰');
+  else if (alive) toast('Sigues en el torneo: toca "Volver a tu mesa" para regresar', 4000);
 }
 
 /* ───────── Invitar ───────── */
@@ -1059,7 +1286,14 @@ $('#themeBtnHome').onclick = () => { renderDeckUI(); show('#themeModal'); };
 $('#deckGrid').onclick = e => { const b = e.target.closest('[data-deck]'); if (b) setDeck(b.dataset.deck); };
 $('#themeGrid').onclick = e => { const b = e.target.closest('[data-theme]'); if (b) setTheme(b.dataset.theme); };
 $('#profBtn').onclick = openProfile;
-$('#rankBtn').onclick = openRanking;
+$('#rankBtn').onclick = () => openRanking();
+$('#friendsBtn').onclick = () => openFriends(false);
+$('#tours').onclick = e => { const b = e.target.closest('[data-tour]'); if (b) openTour(b.dataset.tour); };
+$('#gameSeg').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; GAME = b.dataset.g; localStorage.setItem('ap_game', GAME); renderTiers(); };
+// Relojes del torneo (cuenta regresiva y subida de ciegas)
+setInterval(() => {
+  if (S && S.tourney) { $('#tMeta').textContent = metaText(); const c = $('#tourCount'); if (c) c.textContent = mmss(S.tourney.startsAt - now()); }
+}, 1000);
 $('#phFileProf').onchange = async e => {
   try { const ph = await readPhoto(e.target.files[0]); const j = await api('profile', { photo: ph }); if (!j.error) { toast('¡Foto actualizada! 📸'); renderHome(); if (!$('#profModal').classList.contains('hidden')) openProfile(); } }
   catch (err) { toast(err.message); }
