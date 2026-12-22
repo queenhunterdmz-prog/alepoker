@@ -1,6 +1,6 @@
 // Service worker de ALEPOKER: permite instalarla como app.
 // Siempre intenta la red primero (el juego es en vivo); si no hay conexión muestra lo guardado.
-const CACHE = 'alepoker-v3';
+const CACHE = 'alepoker-v4';
 const SHELL = ['/', '/index.html', '/app.css', '/app.js', '/decks.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
