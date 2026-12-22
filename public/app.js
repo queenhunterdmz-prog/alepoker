@@ -1274,6 +1274,24 @@ $('#installBtn').onclick = async () => {
   else toast('Abre el menú ⋮ de tu navegador y elige "Instalar app"', 4500);
 };
 
+/* ───────── Actualización automática ─────────
+   Si se publicó una versión nueva, la app se recarga sola (nunca a media mano). */
+const BUILD = (document.querySelector('meta[name=build]') || {}).content || '';
+async function checkUpdate() {
+  if (!BUILD || BUILD === '__BUILD__') return;
+  const r = await fetch('/version', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
+  if (!r || !r.v || r.v === BUILD) return;
+  const m = S && me();
+  if (m && m.inHand && !m.folded && BETTING.includes(S.phase)) return; // espera a que termine la mano
+  if (sessionStorage.getItem('ap_upd') === r.v) return; // ya lo intentamos con esta versión
+  sessionStorage.setItem('ap_upd', r.v);
+  if ('serviceWorker' in navigator) try { const g = await navigator.serviceWorker.getRegistration(); if (g) await g.update(); } catch (e) {}
+  location.reload();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+setInterval(checkUpdate, 3 * 60e3);
+setTimeout(checkUpdate, 4000);
+
 /* ───────── Arranque ───────── */
 initAuth(); initRanks(); renderDeckUI();
 $$('[data-close]').forEach(b => b.onclick = () => hide(b.dataset.close));
