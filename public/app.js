@@ -75,17 +75,54 @@ const SFX = {
 
 /* ───────── Utilidades ───────── */
 function toast(t, ms = 2400) { const el = $('#toast'); el.innerHTML = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), ms); }
-async function api(cmd, data = {}, quiet = false) {
+async function api(cmd, data = {}, quiet = false, retried = false) {
   try {
     const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd, auth: AUTH, code, ...data }) });
     const j = await r.json();
-    if (j.auth === false) { logout(true); return j; }
+    if (j.auth === false) {
+      // El servidor pudo reiniciarse y olvidar la cuenta: se la devolvemos desde este celular y reintentamos
+      if (!retried && AUTH && await restoreAll()) return api(cmd, data, quiet, true);
+      logout(true); return j;
+    }
     if (j.error && !quiet) toast(esc(j.error));
-    if (j.me) ME = j.me;
+    if (j.me) { ME = j.me; if (cmd !== 'me') backupSync(j.me.rev); }
     return j;
   } catch (e) { if (!quiet) toast('Sin conexión, revisa tu internet'); return { error: 'net' }; }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ───────── Respaldo de la cuenta en este celular ─────────
+   Si el servidor gratis se reinicia y olvida las cuentas, cada celular le devuelve la suya (firmada). */
+const bkKey = id => 'ap_bk_' + id;
+async function restoreAll() {
+  let any = false;
+  for (const k of Object.keys(localStorage).filter(k => k.startsWith('ap_bk_'))) {
+    try {
+      const o = JSON.parse(localStorage.getItem(k));
+      if (!o || !o.b) continue;
+      const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'restore', b: o.b, photo: o.photo || '' }) });
+      const j = await r.json();
+      if (j.restored || j.updated) any = true;
+    } catch (e) {}
+  }
+  return any;
+}
+const restored = restoreAll();
+let bkBusy = false;
+async function backupSync(rev) {
+  if (!ME || !AUTH || bkBusy) return;
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(bkKey(ME.id))); } catch (e) {}
+  if (o && o.rev >= rev) return;
+  bkBusy = true;
+  const j = await api('backup', { withPhoto: !o || o.photoV !== ME.photo }, true);
+  bkBusy = false;
+  if (!j.b || !ME) return;
+  const photo = j.photo !== undefined ? j.photo : o && o.photoV === j.photoV ? o.photo : '';
+  try { localStorage.setItem(bkKey(ME.id), JSON.stringify({ b: j.b, rev: j.rev, photoV: j.photoV, photo })); }
+  catch (e) { try { localStorage.setItem(bkKey(ME.id), JSON.stringify({ b: j.b, rev: j.rev, photoV: 0, photo: '' })); } catch (e2) {} }
+}
+
 function isWinCard(c) {
   if (!S || !S.showdown || !c || typeof c !== 'object') return false;
   for (const id of Object.keys(S.showdown.wonBy || {})) { const h = S.showdown.hands[id]; if (h && h.cards.some(x => x.r === c.r && x.s === c.s)) return true; }
@@ -174,6 +211,7 @@ async function doAuth() {
   ac();
   const data = authMode === 'register' ? { uname, pass, name: $('#rName').value.trim() || uname, avatar: regAvatar, photo: regPhoto } : { uname, pass };
   $('#authBtn').disabled = true;
+  await restored;
   const j = await api(authMode, data);
   $('#authBtn').disabled = false;
   if (j.error) return;
@@ -190,9 +228,11 @@ function logout(expired) {
 
 /* ───────── Lobby ───────── */
 async function boot() {
+  await restored;
   const j = await api('me', {}, true);
   if (j.error || !j.me) { hide('#home'); show('#auth'); return; }
   CFG = { tiers: j.tiers, blinds: j.blinds, throws: j.throws, gifts: j.gifts, ice: j.ice };
+  backupSync(j.me.rev);
   hide('#auth');
   const q = new URLSearchParams(location.search).get('sala');
   if (ME.table) { code = ME.table; return connect(); }
@@ -371,6 +411,7 @@ const seatEl = s => document.querySelector(`.seat[data-seat="${s}"]`);
 function onState(st) {
   offset = st.now - Date.now();
   const first = !S, old = S; S = st;
+  if (st.account && ME && st.account.rev !== ME.rev) { ME.rev = st.account.rev; backupSync(st.account.rev); }
   if (st.account && ME) { ME.chips = st.account.chips; ME.level = st.account.level; ME.xp = st.account.xp; ME.xpLevel = st.account.xpLevel; ME.xpNext = st.account.xpNext; }
   if (old && old.handNo !== st.handNo) { seen = new Set(); raiseOpen = false; }
   if (first) { seen = new Set(); lastEvN = st.evs.length ? st.evs[st.evs.length - 1].n : 0; lastAnimN = st.anim.length ? st.anim[st.anim.length - 1].n : 0; lastChatSeen = st.chat.length ? st.chat[st.chat.length - 1].n : 0; }
