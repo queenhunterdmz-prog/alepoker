@@ -9,6 +9,12 @@ const music = require('./music');
 
 const PORT = Number(process.env.PORT) || 3777;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// Huella de la versión de la app: si cambia cualquier archivo, los celulares se recargan solos
+const BUILD = (() => {
+  const h = crypto.createHash('sha1');
+  for (const f of fs.readdirSync(PUBLIC_DIR).sort()) { try { h.update(f); h.update(fs.readFileSync(path.join(PUBLIC_DIR, f))); } catch (e) {} }
+  return h.digest('hex').slice(0, 10);
+})();
 const MAX_SEATS = 8;
 const TURN_MS = 30000;
 const AWAY_TURN_MS = 8000;
@@ -1467,7 +1473,15 @@ const server = http.createServer((req, res) => {
     if (!wasOn) broadcast(room);
     return;
   }
+  if (url.pathname === '/version') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ v: BUILD }));
+  }
   let file = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
+  if (file === '/index.html') {
+    res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' });
+    return res.end(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8').replace('__BUILD__', BUILD));
+  }
   const fp = path.normalize(path.join(PUBLIC_DIR, file));
   if (!fp.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
   fs.readFile(fp, (err, buf) => {
