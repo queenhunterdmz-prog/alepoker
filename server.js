@@ -39,6 +39,20 @@ const GIFTS = {
   osito: { e: '🧸', n: 'Osito', c: 800 }, trofeo: { e: '🏆', n: 'Trofeo', c: 1500 }, anillo: { e: '💍', n: 'Anillo', c: 3000 },
   diamante: { e: '💎', n: 'Diamante', c: 5000 }, corona: { e: '👑', n: 'Corona', c: 10000 },
 };
+const GAMES = { holdem: "Texas Hold'em", omaha: 'Omaha' };
+// Torneos Sit & Go: empiezan cuando se llena la mesa (o a los 40 s, completando con bots)
+const TOURNEYS = {
+  relampago: { id: 'relampago', name: 'Copa Relámpago', emoji: '⚡', game: 'holdem', fee: 500, seats: 6, stack: 1500, levelMin: 3, lvl: 1, desc: 'Rápido · las ciegas suben cada 3 min' },
+  calavera: { id: 'calavera', name: 'Copa Calavera', emoji: '💀', game: 'holdem', fee: 2000, seats: 6, stack: 2000, levelMin: 4, lvl: 3, desc: 'Día de Muertos · ciegas cada 4 min' },
+  fuego: { id: 'fuego', name: 'Copa Fuego Omaha', emoji: '🔥', game: 'omaha', fee: 2000, seats: 6, stack: 2000, levelMin: 4, lvl: 4, desc: 'Omaha con límite del bote · 4 cartas' },
+  diamante: { id: 'diamante', name: 'Gran Premio Diamante', emoji: '💎', game: 'holdem', fee: 10000, seats: 8, stack: 3000, levelMin: 5, lvl: 8, desc: 'El torneo grande · 8 jugadores' },
+};
+const SNG_BLINDS = [[10, 20], [15, 30], [25, 50], [40, 80], [60, 120], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000], [800, 1600], [1200, 2400], [2000, 4000], [3000, 6000], [5000, 10000]];
+const PAYOUT = [50, 30, 20];           // % del premio para 1º, 2º y 3º
+const TPOINTS = [10, 6, 3];            // puntos de torneo (los demás ganan 1 por jugar)
+const METALS = ['oro', 'plata', 'bronce'];
+const SNG_WAIT = 40000;
+const SEASON_PRIZE = [20000, 10000, 5000];
 const xpToReach = L => 75 * L * (L - 1);                 // XP total para llegar al nivel L
 const levelOf = xp => { let L = 1; while (xp >= xpToReach(L + 1)) L++; return L; };
 const dailyAmount = L => 1000 + 250 * (L - 1);
@@ -103,6 +117,19 @@ function best(cards) {
   return { score: bs, cards: bc };
 }
 
+// Omaha: se usan exactamente 2 cartas propias y 3 de la mesa
+function bestOmaha(hole, board) {
+  let bs = null, bc = null;
+  for (let a = 0; a < hole.length; a++) for (let b = a + 1; b < hole.length; b++)
+    for (let c = 0; c < board.length; c++) for (let d = c + 1; d < board.length; d++) for (let e = d + 1; e < board.length; e++) {
+      const h = [hole[a], hole[b], board[c], board[d], board[e]];
+      const s = eval5(h);
+      if (!bs || cmp(s, bs) > 0) { bs = s; bc = h; }
+    }
+  return { score: bs, cards: bc };
+}
+const handBest = (room, p) => (room.game === 'omaha' ? bestOmaha(p.hole, room.board) : best([...p.hole, ...room.board]));
+
 const RN = { 2: 'Doses', 3: 'Treses', 4: 'Cuatros', 5: 'Cincos', 6: 'Seises', 7: 'Sietes', 8: 'Ochos', 9: 'Nueves', 10: 'Dieces', 11: 'Jotas', 12: 'Reinas', 13: 'Reyes', 14: 'Ases' };
 const R1 = { 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10', 11: 'Jota', 12: 'Reina', 13: 'Rey', 14: 'As' };
 function handName(s) {
@@ -141,14 +168,36 @@ function decodePhoto(s) {
 const level = u => levelOf(u.xp);
 function publicUser(u) {
   const L = level(u);
-  return { id: u.id, name: u.name, avatar: u.avatar, photo: u.photo ? u.photoV : 0, level: L, hands: u.hands, wins: u.wins, best: u.bestPot, gifts: u.giftsRecv || {}, created: u.created };
+  return {
+    id: u.id, name: u.name, avatar: u.avatar, photo: u.photo ? u.photoV : 0, level: L, hands: u.hands, wins: u.wins, best: u.bestPot, gifts: u.giftsRecv || {}, created: u.created,
+    troph: u.troph || {}, tpts: seasonPts(u), tall: u.tpAll || 0, tstats: u.tstats || { played: 0, won: 0, itm: 0 },
+  };
 }
+// ── Puntos de torneo por semana (temporada de lunes a domingo, hora de México) ──
+function seasonId(ts = Date.now()) {
+  const d = new Date(ts - 6 * 3600e3);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+const seasonPts = u => (u.tp && u.tp.s === seasonId() ? u.tp.p : 0);
+function addPoints(u, pts) {
+  const s = seasonId();
+  if (!u.tp || u.tp.s !== s) u.tp = { s, p: 0 };
+  u.tp.p += pts; u.tpAll = (u.tpAll || 0) + pts;
+}
+function giveTrophy(u, key, metal) {
+  u.troph = u.troph || {};
+  const k = `${key}:${metal}`;
+  u.troph[k] = (u.troph[k] || 0) + 1;
+}
+function addNews(u, n) { u.news = [...(u.news || []), { ...n, ts: Date.now() }].slice(-10); }
 function account(u) {
   const L = level(u);
   return {
     ...publicUser(u), uname: u.uname, chips: u.chips, table: u.table && rooms.has(u.table) ? u.table : null, tableStack: u.tableStack,
     xp: u.xp, xpLevel: xpToReach(L), xpNext: xpToReach(L + 1), daily: u.lastDaily !== today(), dailyAmount: dailyAmount(L),
-    rescue: u.chips + u.tableStack < 200 && Date.now() - (u.lastRescue || 0) > RESCUE_MS, rescueAmount: RESCUE, rev: u.rev || 0,
+    rescue: u.chips + u.tableStack < 200 && !u.tourFee && Date.now() - (u.lastRescue || 0) > RESCUE_MS, rescueAmount: RESCUE, rev: u.rev || 0,
+    reqs: (u.freqIn || []).length, season: seasonId(), news: u.news || [],
   };
 }
 const fmt = n => Number(n).toLocaleString('es-MX');
@@ -158,7 +207,7 @@ const fmt = n => Number(n).toLocaleString('es-MX');
 const bkSig = data => crypto.createHmac('sha256', SECRET).update('bk.' + data).digest('base64url');
 function backupOf(u) {
   const { photo, fromBackup, ...rest } = u;
-  const data = Buffer.from(JSON.stringify({ ...rest, chips: u.chips + (u.tableStack || 0), tableStack: 0, table: null })).toString('base64url');
+  const data = Buffer.from(JSON.stringify({ ...rest, chips: u.chips + (u.tableStack || 0) + (u.tourFee || 0), tableStack: 0, tourFee: 0, table: null })).toString('base64url');
   return data + '.' + bkSig(data);
 }
 function restoreCmd(body) {
@@ -225,9 +274,10 @@ function makeCode() {
   return c;
 }
 
-function createRoom({ tier, sb, bb, min, max, isPublic, name }) {
+function createRoom({ tier, sb, bb, min, max, isPublic, name, game, tourney }) {
   const room = {
     code: makeCode(), seats: Array(MAX_SEATS).fill(null), hostId: null, phase: 'lobby', started: false, isPublic: !!isPublic, tier: tier || null,
+    game: GAMES[game] ? game : 'holdem', tourney: tourney || null,
     name: name || 'Mesa privada', settings: { sb, bb, min, max }, dealer: -1, sbSeat: -1, bbSeat: -1, deck: [], board: [],
     turn: -1, turnDeadline: 0, turnMs: TURN_MS, turnId: 0, currentBet: 0, minRaise: 0, handNo: 0, raiseSeq: 0,
     revealAll: false, showdown: null, log: [], chat: [], chatN: 0, pollers: new Set(), version: 1, timers: {},
@@ -265,7 +315,7 @@ function nextSeat(room, from, pred) {
 }
 
 function ensureHost(room) {
-  if (room.isPublic) { room.hostId = null; return; }
+  if (room.isPublic || room.tourney) { room.hostId = null; return; }
   const h = players(room).find(p => p.id === room.hostId && !p.left);
   if (!h) {
     const n = players(room).find(p => !p.bot && !p.left);
@@ -287,10 +337,10 @@ function clearAll(room) { clearTurnTimers(room); clearTimeout(room.timers.next);
 
 function pay(p, amt) { p.chips -= amt; p.bet += amt; p.total += amt; }
 
-// Guardar en la cuenta lo que trae el jugador en la mesa
+// Guardar en la cuenta lo que trae el jugador en la mesa (en torneos las fichas son del torneo, no de la cuenta)
 function syncStack(p) {
   const u = p.uid && store.users.get(p.uid);
-  if (!u) return;
+  if (!u || p.tour) return;
   u.tableStack = p.chips;
   store.save(u);
 }
@@ -298,6 +348,7 @@ function syncStack(p) {
 function cashOut(p) {
   const u = p.uid && store.users.get(p.uid);
   if (!u) return;
+  if (p.tour) { if (u.table === p.room) u.table = null; store.save(u); return; }
   u.chips += Math.max(0, p.chips);
   u.tableStack = 0; u.table = null;
   p.chips = 0;
@@ -327,15 +378,117 @@ function manageBots(room) {
   for (let i = bots.length; i < want; i++) { const b = addBot(room); if (!b) break; addLog(room, `🤖 ${b.name} se sentó a la mesa`); }
 }
 
+// ───────────────────────── Torneos Sit & Go ─────────────────────────
+function tourneyRoom(def) {
+  const room = createRoom({ sb: SNG_BLINDS[0][0], bb: SNG_BLINDS[0][1], min: 0, max: 0, name: `${def.emoji} ${def.name}`, game: def.game,
+    tourney: { id: def.id, def, level: 0, levelStart: 0, startsAt: 0, pool: def.fee * def.seats, results: [], finished: false } });
+  return room;
+}
+function findTourney(id) {
+  const def = TOURNEYS[id];
+  const open = [...rooms.values()].find(r => r.tourney && r.tourney.id === id && !r.started && players(r).length < def.seats);
+  return open || tourneyRoom(def);
+}
+function startTourney(room) {
+  const t = room.tourney;
+  if (room.started) return;
+  clearTimeout(room.timers.reg);
+  const def = t.def;
+  while (players(room).length < def.seats) {
+    const used = new Set(players(room).map(x => x.name));
+    const nm = BOT_NAMES.filter(n => !used.has(n));
+    const b = makePlayer(room, { name: nm.length ? nm[crypto.randomInt(nm.length)] : 'Bot', avatar: AVATARS[crypto.randomInt(AVATARS.length)], bot: true, chips: def.stack });
+    if (!b) break;
+    b.tour = true;
+  }
+  t.total = players(room).length;
+  t.pool = def.fee * t.total;
+  t.level = 0; t.levelStart = Date.now();
+  room.started = true;
+  addLog(room, `🏁 ¡Empieza la ${def.name}! ${t.total} jugadores · premio ${fmt(t.pool)} fichas`);
+  startHand(room);
+}
+// Quién quedó fuera (sin fichas) y en qué lugar; reparte premios, puntos y trofeos
+function tourneyCheck(room) {
+  const t = room.tourney;
+  if (!t || t.finished || !room.started) return false;
+  const live = players(room).filter(p => !p.out);
+  const busted = live.filter(p => p.chips <= 0).sort((a, b) => (a.startChips || 0) - (b.startChips || 0));
+  let place = live.length;
+  for (const p of busted) finishPlace(room, p, place--);
+  const alive = players(room).filter(p => !p.out);
+  if (alive.length === 1) finishPlace(room, alive[0], 1);
+  // si todos los humanos que siguen vivos se fueron, se cierra el torneo por fichas
+  const stillAlive = players(room).filter(p => !p.out);
+  if (stillAlive.length > 1 && stillAlive.some(p => !p.bot) && !stillAlive.some(p => !p.bot && !p.away)) {
+    const order = stillAlive.slice().sort((a, b) => b.chips - a.chips);
+    for (let i = order.length - 1; i >= 0; i--) finishPlace(room, order[i], i + 1);
+  }
+  const humansAlive = players(room).filter(p => !p.out && !p.bot);
+  if (players(room).filter(p => !p.out).length <= 1 || !humansAlive.length) {
+    // si ya no queda ningún humano, el torneo termina (los bots no cobran)
+    t.finished = true;
+    room.phase = 'finished'; room.turn = -1;
+    clearAll(room);
+    addLog(room, '🏁 Terminó el torneo');
+    return true;
+  }
+  return false;
+}
+function finishPlace(room, p, place) {
+  const t = room.tourney, def = t.def;
+  p.out = place; p.inHand = false; p.sitOut = true;
+  const prize = place <= 3 ? Math.floor(t.pool * PAYOUT[place - 1] / 100) : 0;
+  t.results.push({ place, name: p.name, avatar: p.avatar, uid: p.uid, bot: p.bot, prize, seat: p.seat });
+  addLog(room, place <= 3 ? `🏆 ${p.name} queda en ${place}º lugar y gana ${fmt(prize)} fichas` : `💀 ${p.name} queda fuera en ${place}º lugar`);
+  const u = p.uid && store.users.get(p.uid);
+  if (u) {
+    u.tourFee = 0;
+    u.tstats = u.tstats || { played: 0, won: 0, itm: 0 };
+    u.tstats.played++;
+    if (place === 1) u.tstats.won++;
+    if (place <= 3) { u.tstats.itm++; u.chips += prize; giveTrophy(u, def.id, METALS[place - 1]); }
+    const pts = place <= 3 ? TPOINTS[place - 1] : 1;
+    addPoints(u, pts);
+    store.save(u);
+    anim(room, { t: 'place', to: p.seat, place, prize, pts, trophy: place <= 3 ? `${def.id}:${METALS[place - 1]}` : null, tname: def.name });
+  }
+  if (p.bot && place > 1) room.seats[p.seat] = null;  // el bot eliminado se levanta
+}
+function tourneyBlinds(room) {
+  const t = room.tourney;
+  const ms = T(t.def.levelMin * 60e3);
+  while (Date.now() - t.levelStart >= ms && t.level < SNG_BLINDS.length - 1) {
+    t.level++; t.levelStart += ms;
+    const [sb, bb] = SNG_BLINDS[t.level];
+    room.settings.sb = sb; room.settings.bb = bb;
+    addLog(room, `⬆️ Suben las ciegas: ${fmt(sb)}/${fmt(bb)}`);
+    fx(room, 'level');
+  }
+}
+function tourneyView(room, me) {
+  const t = room.tourney; if (!t) return null;
+  const alive = players(room).filter(p => !p.out).length;
+  return {
+    id: t.id, name: t.def.name, emoji: t.def.emoji, fee: t.def.fee, seats: t.def.seats, stack: t.def.stack, level: t.level + 1,
+    nextAt: t.levelStart + T(t.def.levelMin * 60e3), next: SNG_BLINDS[t.level + 1] || null, pool: t.pool || t.def.fee * t.def.seats,
+    payout: PAYOUT.map(x => Math.floor((t.pool || t.def.fee * t.def.seats) * x / 100)), alive, total: t.total || players(room).length,
+    results: t.results, startsAt: t.startsAt, finished: t.finished, myPlace: me.out || null,
+  };
+}
+
 // ───────────────────────── Flujo de la mano ─────────────────────────
 function startHand(room) {
   clearAll(room);
-  for (let i = 0; i < MAX_SEATS; i++) { const p = room.seats[i]; if (p && p.left) room.seats[i] = null; }
+  const tour = !!room.tourney;
+  if (tour) { if (tourneyCheck(room)) { broadcast(room); return; } tourneyBlinds(room); }
+  for (let i = 0; i < MAX_SEATS; i++) { const p = room.seats[i]; if (p && p.left && !p.tour) room.seats[i] = null; }
   manageBots(room);
   ensureHost(room);
-  for (const p of players(room)) Object.assign(p, { hole: [], folded: false, allIn: false, bet: 0, total: 0, acted: false, actSeq: -1, inHand: false, shown: false, lastAction: p.chips === 0 ? 'Sin fichas' : '' });
+  for (const p of players(room)) Object.assign(p, { hole: [], folded: false, allIn: false, bet: 0, total: 0, acted: false, actSeq: -1, inHand: false, shown: false, startChips: p.chips, lastAction: p.out ? `${p.out}º lugar` : p.chips === 0 ? 'Sin fichas' : '' });
   room.board = []; room.showdown = null; room.revealAll = false; room.turn = -1; room.currentBet = 0;
-  const eligible = players(room).filter(p => p.chips > 0 && !p.sitOut);
+  // en torneo los que descansan siguen pagando ciegas (se retiran solos)
+  const eligible = players(room).filter(p => p.chips > 0 && !p.out && (tour || !p.sitOut));
   if (eligible.length < 2 || (room.isPublic && !humans(room).some(p => p.chips > 0 && !p.sitOut))) { room.phase = 'waiting'; broadcast(room); return; }
   eligible.forEach(p => (p.inHand = true));
   room.handNo++;
@@ -351,7 +504,8 @@ function startHand(room) {
   post(room.seats[sbSeat], sb, 'Ciega chica');
   post(room.seats[bbSeat], bb, 'Ciega grande');
   room.currentBet = bb; room.minRaise = bb; room.raiseSeq = 0;
-  for (let r = 0; r < 2; r++) {
+  const nHole = room.game === 'omaha' ? 4 : 2;
+  for (let r = 0; r < nHole; r++) {
     let s = sbSeat;
     for (let k = 0; k < eligible.length; k++) { room.seats[s].hole.push(room.deck.pop()); s = nextSeat(room, s, inH); }
   }
@@ -430,7 +584,7 @@ function settleHand(room, wonBy) {
         addLog(room, `⭐ ${p.name} subió a nivel ${after} y ganó ${fmt(reward)} fichas`);
       }
     }
-    u.tableStack = p.chips;
+    if (!p.tour) u.tableStack = p.chips;
     store.save(u);
   }
 }
@@ -440,7 +594,7 @@ function showdown(room) {
   room.turn = -1; room.phase = 'showdown';
   const all = players(room).filter(p => p.inHand);
   const live = all.filter(p => !p.folded);
-  for (const p of live) p.best = best([...p.hole, ...room.board]);
+  for (const p of live) p.best = handBest(room, p);
   const levels = [...new Set(all.map(p => p.total).filter(t => t > 0))].sort((a, b) => a - b);
   let prev = 0;
   const pots = [];
@@ -531,6 +685,15 @@ function canRaise(room, p) {
   return p.chips > room.currentBet - p.bet && p.actSeq < room.raiseSeq;
 }
 
+// Lo más que puede apostar: todo su stack, o en Omaha (límite del bote) el bote después de igualar
+function maxRaiseTo(room, p) {
+  const all = p.bet + p.chips;
+  if (room.game !== 'omaha') return all;
+  const toCall = room.currentBet - p.bet;
+  const cap = room.currentBet + potTotal(room) + toCall;
+  return Math.min(all, Math.max(cap, room.currentBet + room.minRaise));
+}
+
 function act(room, p, type, amount, auto) {
   if (!BETTING.includes(room.phase)) return 'No es momento de apostar';
   if (room.turn !== p.seat) return 'No es tu turno';
@@ -548,7 +711,7 @@ function act(room, p, type, amount, auto) {
   } else if (type === 'raise') {
     // Regla oficial: un all-in que no completa la subida mínima no reabre la apuesta
     if (!canRaise(room, p)) return toCall > 0 ? 'Solo puedes igualar o retirarte (el all-in anterior no completó una subida)' : 'No puedes subir';
-    const maxTarget = p.bet + p.chips;
+    const maxTarget = maxRaiseTo(room, p);
     let target = Math.floor(Number(amount) || 0);
     if (target >= maxTarget) target = maxTarget;
     const minTarget = room.currentBet + room.minRaise;
@@ -573,11 +736,30 @@ function act(room, p, type, amount, auto) {
 }
 
 // ───────────────────────── Bots ─────────────────────────
+function omahaPre(h) {
+  const rs = h.map(c => c.r).sort((a, b) => b - a);
+  const cnt = {}; rs.forEach(r => (cnt[r] = (cnt[r] || 0) + 1));
+  let s = 0.12 + (rs.reduce((a, r) => a + r, 0) / 56) * 0.28;
+  for (const [r, n] of Object.entries(cnt)) { if (n === 2) s += 0.07 + (r / 14) * 0.12; if (n >= 3) s -= 0.12; }
+  const suits = {}; h.forEach(c => (suits[c.s] = (suits[c.s] || []).concat(c.r)));
+  for (const list of Object.values(suits)) if (list.length === 2) s += 0.05 + (Math.max(...list) === 14 ? 0.05 : 0);
+  const uniq = [...new Set(rs)];
+  if (uniq.length >= 3 && uniq[0] - uniq[uniq.length - 1] <= 4) s += 0.1;
+  return s;
+}
 function botAct(room, p) {
   const toCall = room.currentBet - p.bet;
   const pot = potTotal(room);
   let s;
-  if (room.board.length === 0) {
+  if (room.game === 'omaha') {
+    if (room.board.length === 0) s = omahaPre(p.hole);
+    else {
+      const sc = bestOmaha(p.hole, room.board).score;
+      // en Omaha las manos salen más fuertes: un par vale poco
+      s = [0.08, 0.3, 0.5, 0.66, 0.76, 0.82, 0.92, 0.98, 1][sc[0]];
+      if (sc[0] === 1) s += (sc[1] / 14) * 0.12;
+    }
+  } else if (room.board.length === 0) {
     const [a, b] = p.hole;
     const hi = Math.max(a.r, b.r), lo = Math.min(a.r, b.r);
     s = ((hi + lo) / 28) * 0.55;
@@ -657,13 +839,13 @@ function view(room, me) {
       id: p.id, uid: p.uid, name: p.name, avatar: p.avatar, seat: p.seat, chips: p.chips, bet: p.bet, folded: p.folded,
       allIn: p.allIn, inHand: p.inHand, sitOut: p.sitOut, left: p.left, bot: p.bot, online: isOnline(p),
       lastAction: p.lastAction, cards: p.inHand ? (show ? p.hole : p.hole.length) : 0, photo: u && u.photo ? u.photoV : 0,
-      level: u ? level(u) : 1 + (p.name.length % 7), gift: p.gift, voice: p.voice, mic: p.mic, shown: p.shown,
+      level: u ? level(u) : 1 + (p.name.length % 7), gift: p.gift, voice: p.voice, mic: p.mic, shown: p.shown, out: p.out || 0,
     };
   });
   let myHand = null;
-  if (me.inHand && me.hole.length === 2) {
-    if (room.board.length >= 3) myHand = handName(best([...me.hole, ...room.board]).score);
-    else myHand = me.hole[0].r === me.hole[1].r ? `Par de ${RN[me.hole[0].r]}` : null;
+  if (me.inHand && me.hole.length) {
+    if (room.board.length >= 3) myHand = handName(handBest(room, me).score);
+    else if (me.hole.length === 2) myHand = me.hole[0].r === me.hole[1].r ? `Par de ${RN[me.hole[0].r]}` : null;
   }
   const betsOut = players(room).reduce((a, p) => a + p.bet, 0);
   const u = me.uid && store.users.get(me.uid);
@@ -674,7 +856,8 @@ function view(room, me) {
     currentBet: room.currentBet, minRaise: room.minRaise, pot: potTotal(room), collected: potTotal(room) - betsOut,
     board: room.board, seats, showdown: room.showdown, log: room.log.slice(-30), chat: room.chat.slice(-40),
     evs: room.evs, anim: room.anim, myHand, revealAll: room.revealAll, music: musicState(room),
-    canRaise: BETTING.includes(room.phase) && room.turn === me.seat && canRaise(room, me),
+    canRaise: BETTING.includes(room.phase) && room.turn === me.seat && canRaise(room, me), maxRaise: maxRaiseTo(room, me),
+    game: room.game, tourney: tourneyView(room, me), inbox: u ? takeInbox(u.id) : [],
     account: u ? { rev: u.rev || 0, chips: u.chips, level: level(u), xp: u.xp, xpLevel: xpToReach(level(u)), xpNext: xpToReach(level(u) + 1) } : null,
   };
   const q = room.sig.get(me.id);
@@ -723,6 +906,20 @@ function maybeResume(room) {
 }
 
 function removePlayer(room, p, why) {
+  // En un torneo en marcha no te levantas: sigues pagando ciegas hasta que regreses o quedes fuera
+  if (p.tour && room.started && !room.tourney.finished && !p.out && why !== 'kick') {
+    if (!p.away) { p.away = true; p.sitOut = true; addLog(room, `💤 ${p.name} dejó el torneo un rato (sigue pagando ciegas)`); }
+    return;
+  }
+  if (p.tour && !room.started) {
+    const u = store.users.get(p.uid);
+    if (u && u.tourFee) { u.chips += u.tourFee; u.tourFee = 0; store.save(u); }
+    room.seats[p.seat] = null;
+    addLog(room, `↩️ ${p.name} canceló su inscripción`);
+    cashOut(p);
+    if (!humans(room).length) closeRoom(room);
+    return;
+  }
   if (BETTING.includes(room.phase) && p.inHand && !p.folded) {
     p.folded = true; p.lastAction = why === 'kick' ? 'Expulsado' : 'Se fue';
     if (room.turn === p.seat) afterAction(room, p.seat);
@@ -745,7 +942,14 @@ function removePlayer(room, p, why) {
 function closeRoom(room) {
   clearAll(room);
   clearTimeout(room.music.timer);
-  for (const p of players(room)) if (!p.bot) cashOut(p);
+  clearTimeout(room.timers.reg);
+  for (const p of players(room)) {
+    if (p.bot) continue;
+    // torneo sin terminar: se devuelve la inscripción a quien no había quedado fuera
+    const u = p.tour && !p.out && store.users.get(p.uid);
+    if (u && u.tourFee) { u.chips += u.tourFee; u.tourFee = 0; store.save(u); }
+    cashOut(p);
+  }
   rooms.delete(room.code);
 }
 function pushSig(room, pid, msg) {
@@ -755,10 +959,157 @@ function pushSig(room, pid, msg) {
   if (q.length > 200) q.splice(0, q.length - 200);
 }
 
+// ───────────────────────── Amigos, presencia e invitaciones ─────────────────────────
+const presence = new Map();   // uid -> última vez que se vio
+const inbox = new Map();      // uid -> invitaciones pendientes
+const isUserOnline = uid => Date.now() - (presence.get(uid) || 0) < 45000;
+function takeInbox(uid) {
+  const list = (inbox.get(uid) || []).filter(x => Date.now() - x.ts < 3 * 60e3);
+  inbox.delete(uid);
+  return list;
+}
+const friendCard = x => ({ id: x.id, name: x.name, avatar: x.avatar });
+function whereIs(u) {
+  const r = u.table && rooms.get(u.table);
+  const p = r && players(r).find(x => x.uid === u.id && !x.left && !x.out);
+  if (!r || !p) return null;
+  return {
+    code: r.code, name: r.name, kind: r.tourney ? 'tourney' : r.isPublic ? 'public' : 'private', game: r.game,
+    joinable: !r.tourney && players(r).filter(x => !x.bot).length < MAX_SEATS, sb: r.settings.sb, bb: r.settings.bb,
+  };
+}
+function friendsOf(u) {
+  const list = (u.friends || []).map(f => {
+    const x = store.users.get(f.id);
+    if (x) Object.assign(f, friendCard(x));
+    return {
+      ...f, photo: x && x.photo ? x.photoV : 0, level: x ? level(x) : null, online: isUserOnline(f.id), where: x ? whereIs(x) : null,
+      tpts: x ? seasonPts(x) : 0,
+    };
+  });
+  list.sort((a, b) => (b.online - a.online) || (!!b.where - !!a.where) || a.name.localeCompare(b.name));
+  return { friends: list, requests: (u.freqIn || []).map(r => ({ ...r, photo: store.users.get(r.id) && store.users.get(r.id).photo ? store.users.get(r.id).photoV : 0 })) };
+}
+function addFriend(a, b) {
+  a.friends = a.friends || [];
+  if (!a.friends.some(f => f.id === b.id)) a.friends.push(friendCard(b));
+  if (a.friends.length > 150) a.friends.shift();
+  a.freqIn = (a.freqIn || []).filter(r => r.id !== b.id);
+}
+function friendCmd(cmd, u, body) {
+  switch (cmd) {
+    case 'friends': return friendsOf(u);
+    case 'fadd': {
+      const t = body.uid ? store.users.get(String(body.uid)) : store.byName.get(String(body.uname || '').trim().toLowerCase().replace(/^@/, ''));
+      if (!t) return { error: 'No encontré a ese usuario (revisa cómo lo escribió al crear su cuenta)' };
+      if (t.id === u.id) return { error: 'No te puedes agregar a ti mismo 😅' };
+      if ((u.friends || []).some(f => f.id === t.id)) return { error: `${t.name} ya es tu amigo` };
+      if ((u.freqIn || []).some(r => r.id === t.id)) { addFriend(u, t); addFriend(t, u); store.save(u); store.save(t); return { ok: true, msg: `¡${t.name} y tú ya son amigos! 🤝`, ...friendsOf(u) }; }
+      t.freqIn = (t.freqIn || []).filter(r => r.id !== u.id);
+      t.freqIn.push({ ...friendCard(u), ts: Date.now() });
+      if (t.freqIn.length > 50) t.freqIn.shift();
+      store.save(t);
+      return { ok: true, msg: `Solicitud enviada a ${t.name} 📨`, ...friendsOf(u) };
+    }
+    case 'faccept': {
+      const t = store.users.get(String(body.uid || ''));
+      if (!t || !(u.freqIn || []).some(r => r.id === t.id)) return { error: 'Esa solicitud ya no existe' };
+      addFriend(u, t); addFriend(t, u); store.save(u); store.save(t);
+      return { ok: true, msg: `¡Ahora eres amigo de ${t.name}! 🤝`, ...friendsOf(u) };
+    }
+    case 'fdecline': u.freqIn = (u.freqIn || []).filter(r => r.id !== body.uid); store.save(u); return { ok: true, ...friendsOf(u) };
+    case 'fremove': {
+      u.friends = (u.friends || []).filter(f => f.id !== body.uid);
+      const t = store.users.get(String(body.uid || ''));
+      if (t) { t.friends = (t.friends || []).filter(f => f.id !== u.id); store.save(t); }
+      store.save(u);
+      return { ok: true, ...friendsOf(u) };
+    }
+    case 'finvite': {
+      const t = store.users.get(String(body.uid || ''));
+      const room = rooms.get(String(body.code || '').toUpperCase());
+      if (!t || !(u.friends || []).some(f => f.id === t.id)) return { error: 'Solo puedes invitar a tus amigos' };
+      if (!room || !players(room).some(p => p.uid === u.id && !p.left)) return { error: 'Primero siéntate en una mesa' };
+      if (room.tourney && room.started) return { error: 'El torneo ya empezó, ya no se puede entrar' };
+      const list = (inbox.get(t.id) || []).filter(x => x.code !== room.code);
+      list.push({ from: u.id, fromName: u.name, avatar: u.avatar, code: room.code, name: room.name, game: room.game, tourney: room.tourney ? room.tourney.id : null, ts: Date.now() });
+      inbox.set(t.id, list.slice(-5));
+      // si está en una mesa, que le llegue al instante
+      const tr = t.table && rooms.get(t.table);
+      const tp = tr && players(tr).find(p => p.uid === t.id && !p.left);
+      if (tp) wake(tr, tp.id);
+      return { ok: true, msg: `Invitación enviada a ${t.name} 📨` };
+    }
+    case 'inbox': return { invites: takeInbox(u.id), reqs: (u.freqIn || []).length };
+  }
+  return null;
+}
+
+// Trofeos de la semana: los 3 con más puntos de torneo al cerrar la temporada
+const BOOT = Date.now();
+const awarded = new Set();
+function awardSeasons() {
+  if (Date.now() - BOOT < 20 * 60e3) return;     // espera a que los jugadores regresen tras un reinicio
+  const prev = seasonId(Date.now() - 7 * 864e5);
+  if (awarded.has(prev)) return;
+  awarded.add(prev);
+  for (const u of store.users.values()) if ((u.seasonsWon || []).some(x => x.s === prev)) return;
+  const top = [...store.users.values()].filter(u => u.tp && u.tp.s === prev && u.tp.p > 0).sort((a, b) => b.tp.p - a.tp.p).slice(0, 3);
+  top.forEach((u, i) => {
+    giveTrophy(u, 'semana', METALS[i]);
+    u.seasonsWon = [...(u.seasonsWon || []), { s: prev, m: i }].slice(-30);
+    u.chips += SEASON_PRIZE[i];
+    addNews(u, { t: 'trophy', trophy: `semana:${METALS[i]}`, title: `¡Quedaste ${i + 1}º en la temporada!`, text: `Semana del ${prev} · ${u.tp.p} puntos · +${fmt(SEASON_PRIZE[i])} fichas` });
+    store.save(u);
+  });
+}
+setInterval(awardSeasons, 60e3);
+
+// Torneo en el que sigue vivo el usuario (si hay)
+function tourneyOf(u) {
+  const r = u.table && rooms.get(u.table);
+  return r && r.tourney && !r.tourney.finished && players(r).some(p => p.uid === u.id && !p.out) ? r : null;
+}
+function joinTourney(u, id) {
+  const def = TOURNEYS[id];
+  if (!def) return { error: 'Ese torneo no existe' };
+  if (level(u) < def.lvl) return { error: `Este torneo se desbloquea en el nivel ${def.lvl}` };
+  const busy = tourneyOf(u);
+  if (busy) return { code: busy.code };
+  if (u.chips < def.fee) return { error: `La inscripción cuesta ${fmt(def.fee)} fichas y tienes ${fmt(u.chips)}` };
+  return joinTourneyRoom(u, findTourney(id));
+}
+function joinTourneyRoom(u, room) {
+  const def = room.tourney.def;
+  // si estaba en una mesa normal, se levanta y sus fichas regresan a la cuenta
+  if (u.table && u.table !== room.code) {
+    const r0 = rooms.get(u.table);
+    const p0 = r0 && players(r0).find(p => p.uid === u.id && !p.left);
+    if (p0) { removePlayer(r0, p0, 'leave'); if (rooms.has(r0.code)) broadcast(r0); }
+    else { u.chips += u.tableStack; u.tableStack = 0; u.table = null; }
+  }
+  const p = makePlayer(room, { user: u, chips: def.stack });
+  if (!p) return { error: 'Se llenó, intenta otra vez' };
+  p.tour = true; p.room = room.code;
+  u.chips -= def.fee; u.tourFee = def.fee; u.table = room.code;
+  store.save(u);
+  addLog(room, `✍️ ${u.name} se inscribió (${players(room).length}/${def.seats})`);
+  const t = room.tourney;
+  if (players(room).length >= def.seats) startTourney(room);
+  else if (!t.startsAt) {
+    t.startsAt = Date.now() + T(SNG_WAIT);
+    room.timers.reg = setTimeout(() => { if (rooms.has(room.code) && humans(room).length) { startTourney(room); broadcast(room); } }, T(SNG_WAIT));
+  }
+  broadcast(room);
+  return { code: room.code };
+}
+
 // Sentar a un usuario en una mesa (cobra la entrada de su cuenta)
 function seatUser(room, u, buyin) {
   const old = players(room).find(p => p.uid === u.id && !p.left);
   if (old) return { player: old };
+  const busy = tourneyOf(u);
+  if (busy && busy !== room) return { error: `Estás jugando la ${busy.tourney.def.name}. Termínala o sal del torneo primero.` };
   if (u.table && u.table !== room.code) {
     const r0 = rooms.get(u.table);
     const p0 = r0 && players(r0).find(p => p.uid === u.id && !p.left);
@@ -787,10 +1138,10 @@ function seatUser(room, u, buyin) {
   return { player: p };
 }
 
-function findPublic(tier) {
-  const cand = [...rooms.values()].filter(r => r.isPublic && r.tier === tier && players(r).filter(p => !p.bot).length < 6);
+function findPublic(tier, game = 'holdem') {
+  const cand = [...rooms.values()].filter(r => r.isPublic && r.tier === tier && r.game === game && players(r).filter(p => !p.bot).length < 6);
   cand.sort((a, b) => humans(b).length - humans(a).length);
-  return cand[0] || createRoom({ ...TIERS[tier], tier, isPublic: true, name: `${TIERS[tier].emoji} ${TIERS[tier].name}` });
+  return cand[0] || createRoom({ ...TIERS[tier], tier, isPublic: true, game, name: `${TIERS[tier].emoji} ${TIERS[tier].name}${game === 'omaha' ? ' · Omaha' : ''}` });
 }
 
 // ───────────────────────── Comandos ─────────────────────────
@@ -801,11 +1152,20 @@ async function handle(body) {
   if (cmd === 'restore') return restoreCmd(body);
   const u = userFromToken(body.auth);
   if (!u) return { error: 'Tu sesión terminó, vuelve a entrar', auth: false };
+  presence.set(u.id, Date.now());
+  const fr = friendCmd(cmd, u, body);
+  if (fr) return fr;
 
   // ── Cuenta ──
   switch (cmd) {
     case 'backup': return { b: backupOf(u), rev: u.rev || 0, photoV: u.photo ? u.photoV : 0, photo: body.withPhoto && u.photo ? u.photo : undefined };
-    case 'me': return { me: account(u), tiers: Object.values(TIERS), blinds: PRIVATE_BLINDS, throws: THROWS, gifts: GIFTS, ice: iceServers() };
+    case 'me': return {
+      me: account(u), tiers: Object.values(TIERS), blinds: PRIVATE_BLINDS, throws: THROWS, gifts: GIFTS, ice: iceServers(),
+      tourneys: Object.values(TOURNEYS).map(t => ({ ...t, pool: t.fee * t.seats, payout: PAYOUT.map(x => Math.floor(t.fee * t.seats * x / 100)), blindsEvery: t.levelMin })),
+      games: GAMES, points: TPOINTS, seasonPrize: SEASON_PRIZE,
+    };
+    case 'newsok': u.news = []; store.save(u); return { ok: true };
+    case 'tjoin': return joinTourney(u, String(body.id || ''));
     case 'daily': {
       if (u.lastDaily === today()) return { error: 'Ya cobraste tu bono de hoy, vuelve mañana' };
       const amt = dailyAmount(level(u));
@@ -839,15 +1199,33 @@ async function handle(body) {
     }
     case 'lobbies': {
       const out = {};
-      for (const t of Object.keys(TIERS)) {
-        const rs = [...rooms.values()].filter(r => r.isPublic && r.tier === t);
-        out[t] = { tables: rs.length, players: rs.reduce((a, r) => a + humans(r).length, 0) };
+      for (const g of Object.keys(GAMES)) for (const t of Object.keys(TIERS)) {
+        const rs = [...rooms.values()].filter(r => r.isPublic && r.tier === t && r.game === g);
+        out[`${g}:${t}`] = { tables: rs.length, players: rs.reduce((a, r) => a + humans(r).length, 0) };
       }
-      return { lobbies: out, online: [...rooms.values()].reduce((a, r) => a + humans(r).length, 0) };
+      const tours = {};
+      for (const id of Object.keys(TOURNEYS)) {
+        const rs = [...rooms.values()].filter(r => r.tourney && r.tourney.id === id);
+        const wait = rs.find(r => !r.started);
+        tours[id] = { waiting: wait ? players(wait).length : 0, startsAt: wait ? wait.tourney.startsAt : 0, running: rs.filter(r => r.started && !r.tourney.finished).length };
+      }
+      const online = [...presence.values()].filter(t => Date.now() - t < 45000).length;
+      return { lobbies: out, tours, online, now: Date.now(), mine: tourneyOf(u) ? u.table : null };
     }
     case 'ranking': {
-      const list = [...store.users.values()].map(x => ({ ...publicUser(x), total: x.chips + x.tableStack })).sort((a, b) => b.total - a.total).slice(0, 30);
-      return { ranking: list };
+      const all = [...store.users.values()];
+      if (body.mode === 'torneos') {
+        const list = all.map(x => ({ ...publicUser(x) })).filter(x => x.tpts > 0).sort((a, b) => b.tpts - a.tpts).slice(0, 30);
+        const end = new Date(Date.parse(seasonId() + 'T06:00:00Z') + 7 * 864e5);
+        return { ranking: list, mode: 'torneos', ends: end.getTime() };
+      }
+      if (body.mode === 'trofeos') {
+        const score = x => Object.entries(x.troph || {}).reduce((a, [k, n]) => a + n * (k.endsWith(':oro') ? 3 : k.endsWith(':plata') ? 2 : 1), 0);
+        const list = all.map(x => ({ ...publicUser(x), score: score(x) })).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 30);
+        return { ranking: list, mode: 'trofeos' };
+      }
+      const list = all.map(x => ({ ...publicUser(x), total: x.chips + x.tableStack })).sort((a, b) => b.total - a.total).slice(0, 30);
+      return { ranking: list, mode: 'fichas' };
     }
     case 'user': {
       const x = store.users.get(String(body.uid || ''));
@@ -859,14 +1237,14 @@ async function handle(body) {
     case 'play': {
       const tier = TIERS[body.tier] ? body.tier : 'novato';
       if (level(u) < TIERS[tier].lvl) return { error: `Esta mesa se desbloquea en el nivel ${TIERS[tier].lvl}` };
-      const room = findPublic(tier);
+      const room = findPublic(tier, GAMES[body.game] ? body.game : 'holdem');
       const r = seatUser(room, u, body.buyin);
       if (r.error) { if (!humans(room).length) closeRoom(room); return { error: r.error }; }
       return { code: room.code };
     }
     case 'create': {
       const bl = PRIVATE_BLINDS.find(b => b[0] === +body.sb) || PRIVATE_BLINDS[1];
-      const room = createRoom({ sb: bl[0], bb: bl[1], min: bl[1] * 20, max: bl[1] * 200, name: `Mesa de ${u.name}` });
+      const room = createRoom({ sb: bl[0], bb: bl[1], min: bl[1] * 20, max: bl[1] * 200, name: `Mesa de ${u.name}`, game: body.game });
       const r = seatUser(room, u, body.buyin);
       if (r.error) { rooms.delete(room.code); return { error: r.error }; }
       room.hostId = r.player.id;
@@ -877,11 +1255,25 @@ async function handle(body) {
       const room = rooms.get(String(body.code || '').toUpperCase().trim());
       if (!room) return { error: 'Esa mesa no existe (revisa el código)' };
       const seated = players(room).some(p => p.uid === u.id && !p.left);
-      return { code: room.code, name: room.name, settings: room.settings, seated, players: humans(room).length, isPublic: room.isPublic };
+      if (room.tourney && !seated) {
+        if (room.started) return { error: 'Ese torneo ya empezó, ya no se puede entrar' };
+        return { code: room.code, name: room.name, tourney: room.tourney.id, fee: room.tourney.def.fee, players: players(room).length, seats: room.tourney.def.seats };
+      }
+      return { code: room.code, name: room.name, settings: room.settings, seated, players: humans(room).length, isPublic: room.isPublic, game: room.game };
     }
     case 'join': {
       const room = rooms.get(String(body.code || '').toUpperCase().trim());
       if (!room) return { error: 'Esa mesa ya no existe' };
+      if (room.tourney) {
+        if (room.started) return { error: 'Ese torneo ya empezó' };
+        const def = room.tourney.def;
+        if (level(u) < def.lvl) return { error: `Este torneo es desde el nivel ${def.lvl}` };
+        if (u.chips < def.fee) return { error: `La inscripción cuesta ${fmt(def.fee)} fichas` };
+        if (players(room).length >= def.seats) return { error: 'Ese torneo ya se llenó' };
+        // entra justo al torneo al que lo invitaron
+        const busy = tourneyOf(u); if (busy) return busy === room ? { code: room.code } : { error: `Ya estás en la ${busy.tourney.def.name}` };
+        return joinTourneyRoom(u, room);
+      }
       const r = seatUser(room, u, body.buyin);
       return r.error ? { error: r.error } : { code: room.code };
     }
@@ -926,8 +1318,11 @@ async function handle(body) {
       break;
     }
     case 'sitout': p.sitOut = true; addLog(room, `☕ ${p.name} se toma un descanso`); break;
-    case 'back': p.sitOut = false; p.timeouts = 0; addLog(room, `🔥 ${p.name} regresó al juego`); maybeResume(room); break;
+    case 'back':
+      if (p.out) { err = 'Ya quedaste fuera de este torneo'; break; }
+      p.sitOut = false; p.away = false; p.timeouts = 0; addLog(room, `🔥 ${p.name} regresó al juego`); maybeResume(room); break;
     case 'rebuy': {
+      if (room.tourney) { err = 'En los torneos no hay recompra'; break; }
       if (p.chips > 0) { err = 'Todavía tienes fichas'; break; }
       if (p.inHand && BETTING.includes(room.phase) && !p.folded) { err = 'Espera a que termine la mano'; break; }
       const { min, max } = room.settings;
@@ -1027,7 +1422,7 @@ function iceServers() {
 }
 
 // ───────────────────────── HTTP ─────────────────────────
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg' };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -1060,6 +1455,8 @@ const server = http.createServer((req, res) => {
     }
     const wasOn = isOnline(p);
     p.lastSeen = Date.now();
+    presence.set(u.id, Date.now());
+    if (p.away) { p.away = false; addLog(room, `🔥 ${p.name} regresó al torneo`); }
     const pl = { res, pid: p.id };
     const q = room.sig.get(p.id);
     if (Number(url.searchParams.get('v')) !== room.version || (q && q.length)) { reply(room, pl); if (!wasOn) broadcast(room); return; }
@@ -1085,7 +1482,7 @@ setInterval(() => {
   const now = Date.now();
   for (const room of [...rooms.values()]) {
     for (const p of players(room)) {
-      if (p.bot || p.left) continue;
+      if (p.bot || p.left || p.away) continue;
       const busy = p.inHand && !p.folded && BETTING.includes(room.phase);
       if (!busy && p.polling === 0 && now - p.lastSeen > 4 * 60e3) { removePlayer(room, p, 'away'); if (rooms.has(room.code)) broadcast(room); }
     }
@@ -1099,7 +1496,7 @@ async function main() {
   if (process.env.RENDER && !process.env.SECRET && !process.env.DATABASE_URL) console.warn('⚠️  Falta la variable SECRET: los respaldos de cuentas no sobrevivirán un reinicio');
   // Si el servidor se reinició, las fichas que estaban en mesas regresan a cada cuenta
   for (const u of store.users.values()) {
-    if (u.tableStack > 0 || u.table) { u.chips += u.tableStack || 0; u.tableStack = 0; u.table = null; store.save(u); }
+    if (u.tableStack > 0 || u.table || u.tourFee) { u.chips += (u.tableStack || 0) + (u.tourFee || 0); u.tableStack = 0; u.tourFee = 0; u.table = null; store.save(u); }
   }
   server.listen(PORT, () => console.log(`ALEPOKER en http://localhost:${PORT}`));
 }
