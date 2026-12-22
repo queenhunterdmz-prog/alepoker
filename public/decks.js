@@ -196,7 +196,7 @@
     const id = DECKS[opts.deck] ? opts.deck : 'clasica';
     const d = DECKS[id];
     const cls = opts.cls || '';
-    if (!c || typeof c !== 'object') return `<div class="card back d-${id} ${cls}" style="background-image:${d.backURL}"></div>`;
+    if (!c || typeof c !== 'object') return `<div class="card back d-${id} ${cls}" style="background-image:${d.backURL};${opts.style || ''}"></div>`;
     const col = d.ink[c.s], r = RL[c.r] || c.r;
     return `<div class="card face d-${id}${d.glow ? ' glow' : ''}${opts.mini ? ' mini' : ''} ${cls}" style="--ink:${col};--face:${d.face};--cf:${d.font}">` +
       `<div class="idx${c.r === 10 ? ' ten' : ''}"><b>${r}</b>${smallSuit(c.s, col)}</div>` +
