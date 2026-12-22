@@ -1,3 +1,4 @@
 .procesos
 node_modules/
 *.log
+data/
