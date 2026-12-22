@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>ALEPOKER · Póker con amigos</title>
-<meta name="description" content="Póker Texas Hold'em en línea con tus amigos">
+<meta name="description" content="Póker Texas Hold'em en línea: sube de nivel, avienta jitomatazos, manda regalos, pon tu música y platica por voz">
 <meta name="theme-color" content="#080b10">
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -20,90 +20,144 @@
 </head>
 <body>
 
-<!-- PORTADA -->
-<section id="home">
+<!-- ENTRAR / CREAR CUENTA -->
+<section id="auth" class="hidden">
   <div class="home">
     <div class="hero">
       <div class="mark" id="heroMark"></div>
       <h1><b>ALE</b>POKER</h1>
-      <p>Texas Hold'em en línea con tus amigos</p>
+      <p>Sube de nivel, avienta jitomatazos y gana fichas</p>
       <div class="fan" id="fan"></div>
     </div>
-
     <div class="box">
-      <div class="profile">
-        <label class="ph-up" id="phUp" title="Subir foto">
-          <span id="phPrev"></span>
-          <span class="cam"><svg class="i" viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13" r="4"/></svg></span>
-          <input type="file" id="phFile" accept="image/*" hidden>
-        </label>
-        <div class="grow">
-          <span class="lbl">Tu nombre</span>
-          <input class="field" id="name" maxlength="14" placeholder="¿Cómo te dicen?" autocomplete="off">
-          <button class="linkbtn" id="emoToggle">o elige un personaje ▾</button>
-          <button class="linkbtn hidden" id="phRemove" style="margin-left:10px;color:var(--muted)">Quitar foto</button>
+      <div class="seg" id="authSeg"><button class="on" data-m="login">Entrar</button><button data-m="register">Crear cuenta</button></div>
+      <div id="regOnly" class="hidden">
+        <div class="profile" style="margin-bottom:14px">
+          <label class="ph-up" id="phUp">
+            <span id="phPrev"></span>
+            <span class="cam"><svg class="i" viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13" r="4"/></svg></span>
+            <input type="file" id="phFile" accept="image/*" hidden>
+          </label>
+          <div class="grow">
+            <span class="lbl">Nombre en la mesa</span>
+            <input class="field" id="rName" maxlength="14" placeholder="¿Cómo te dicen?" autocomplete="off">
+            <button class="linkbtn" id="emoToggle">o elige un personaje ▾</button>
+          </div>
         </div>
+        <div class="emojis-pick hidden" id="avatars"></div>
       </div>
-      <div class="emojis-pick hidden" id="avatars"></div>
+      <span class="lbl">Usuario</span>
+      <input class="field" id="uName" maxlength="16" placeholder="ej. ale_poker" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <span class="lbl" style="margin-top:12px">Contraseña</span>
+      <input class="field" id="uPass" type="password" maxlength="60" placeholder="••••••" autocomplete="current-password">
+      <button class="btn gold" id="authBtn" style="margin-top:16px">Entrar</button>
+      <div class="note" id="authNote">¿Primera vez? Toca <b>Crear cuenta</b> y te regalamos <b>5,000 fichas</b> 🎁</div>
+    </div>
+    <div class="foot">Juego entre amigos · fichas virtuales, sin dinero real</div>
+  </div>
+</section>
+
+<!-- LOBBY -->
+<section id="home" class="hidden">
+  <div class="home wide">
+    <div class="lobtop">
+      <div class="mark sm" id="lobMark"></div>
+      <div class="word"><b>ALE</b>POKER</div>
+      <div class="sp"></div>
+      <button class="ib" id="rankBtn" title="Ranking">🏆</button>
+      <button class="ib" id="profBtn" title="Mi perfil">⚙️</button>
     </div>
 
-    <div class="box" style="padding:12px 14px">
+    <div class="pcard" id="pcard"></div>
+    <div id="bonus"></div>
+    <button class="btn gold hidden" id="resumeBtn" style="margin-bottom:14px"></button>
+
+    <div class="sect">Mesas públicas <span id="onlineNow"></span></div>
+    <div class="tiers" id="tiers"></div>
+
+    <div class="sect">Con tus amigos</div>
+    <div class="box">
+      <button class="btn dark" id="createBtn">🃏 Crear mesa privada</button>
+      <div class="divider">o entra con el código de un amigo</div>
+      <div class="joinrow">
+        <input class="field" id="codeIn" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
+        <button class="btn gold" id="joinBtn">Entrar</button>
+      </div>
+    </div>
+
+    <div class="sect">Personaliza</div>
+    <div class="box" style="padding:6px 14px">
       <button class="deckrow" id="deckBtnHome">
         <span class="mini3" id="deckPrevHome"></span>
-        <span class="t"><b id="deckNameHome">Baraja</b><span>Elige el diseño de tus cartas</span></span>
+        <span class="t"><b id="deckNameHome">Baraja</b><span>Diseño de tus cartas</span></span>
+        <span class="chev">›</span>
+      </button>
+      <div class="hr"></div>
+      <button class="deckrow" id="themeBtnHome">
+        <span class="feltsw" id="themePrevHome"></span>
+        <span class="t"><b id="themeNameHome">Mesa</b><span>Color de tu mesa</span></span>
         <span class="chev">›</span>
       </button>
     </div>
 
     <button class="btn dark hidden" id="installBtn">📲 Instalar ALEPOKER en mi cel</button>
-    <button class="btn dark hidden" id="resumeBtn" style="margin-top:10px"></button>
-    <button class="btn gold" id="createBtn" style="margin-top:10px">Crear mesa nueva</button>
-    <div class="divider">o únete a la mesa de un amigo</div>
-    <div class="joinrow">
-      <input class="field" id="codeIn" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
-      <button class="btn gold" id="joinBtn">Entrar</button>
-    </div>
-    <div class="foot">Juego entre amigos · sin dinero real</div>
+    <div class="foot">Fichas virtuales · sin dinero real</div>
   </div>
 </section>
 
 <!-- JUEGO -->
 <section id="game" class="hidden">
   <div class="topbar">
-    <div class="mark" id="topMark"></div>
+    <button class="ib" id="backBtnTop" title="Salir"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="tinfo">
       <div class="t1"><span class="dot" id="conn"></span><span id="tCode">Mesa</span></div>
       <div class="t2" id="tMeta"></div>
     </div>
     <div class="sp"></div>
-    <button class="ib gold" id="inviteBtn"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M19 8v6M16 11h6"/></svg><span class="lt">Invitar</span></button>
-    <button class="ib" id="chatBtn"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="badge hidden" id="chatBadge">0</span></button>
-    <button class="ib" id="menuBtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="ib" id="musicBtn" title="Música"><svg class="i" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="eq hidden" id="eqDot"><i></i><i></i><i></i></span></button>
+    <button class="ib" id="voiceBtn" title="Chat de voz"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="ib" id="chatBtn" title="Chat"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="badge hidden" id="chatBadge">0</span></button>
+    <button class="ib" id="menuBtn" title="Menú"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
 
   <div id="stage">
     <div id="tablewrap">
-      <div class="rail"></div>
-      <div class="felt"></div>
-      <div class="watermark">ALEPOKER</div>
+      <div class="lamp"></div>
+      <div class="rail"><i class="stitch"></i></div>
+      <div class="felt"><i class="betline"></i></div>
+      <div class="emblem" id="emblem"></div>
+      <div id="nowplaying" class="hidden"></div>
       <div id="center">
         <div class="pot" id="pot"></div>
         <div class="board" id="board"></div>
         <div class="banner" id="banner"></div>
       </div>
       <div id="seats"></div>
+      <div id="fxl"></div>
     </div>
   </div>
 
   <div id="mine"></div>
 </section>
 
+<!-- Paneles -->
 <div id="lobby" class="overlay hidden"><div class="panel" id="lobbyPanel"></div></div>
+<div id="buyin" class="overlay hidden"><div class="panel" id="buyinPanel"></div></div>
+<div id="pmodal" class="overlay hidden"><div class="panel" id="pmodalPanel"></div></div>
+<div id="profModal" class="overlay hidden"><div class="panel" id="profPanel"></div></div>
+<div id="rankModal" class="overlay hidden"><div class="panel" id="rankPanel"></div></div>
+<div id="lvlModal" class="overlay hidden"><div class="panel lvlup" id="lvlPanel"></div></div>
 <div id="deckModal" class="overlay hidden"><div class="panel">
   <h2>Elige tu baraja</h2>
-  <div class="sub">Solo cambia cómo ves tú las cartas</div>
+  <div class="sub">Solo cambia cómo ves tú las cartas · sube de nivel para desbloquear más</div>
   <div class="decks" id="deckGrid"></div>
   <button class="btn gold" style="margin-top:14px" data-close="#deckModal">Listo</button>
+</div></div>
+<div id="themeModal" class="overlay hidden"><div class="panel">
+  <h2>Color de la mesa</h2>
+  <div class="sub">Solo lo ves tú · sube de nivel para desbloquear más</div>
+  <div class="decks" id="themeGrid"></div>
+  <button class="btn gold" style="margin-top:14px" data-close="#themeModal">Listo</button>
 </div></div>
 <div id="rules" class="overlay hidden"><div class="panel">
   <h2>¿Qué mano gana?</h2>
@@ -123,7 +177,7 @@
   <button class="btn gold" style="margin-top:14px" data-close="#iosHelp">Entendido</button>
 </div></div>
 
-<div id="drawer">
+<div id="drawer" class="side">
   <div class="tabs">
     <button class="on" data-tab="chat">Chat</button>
     <button data-tab="log">Historial</button>
@@ -135,10 +189,26 @@
     <form class="chatin" id="chatForm"><input id="chatIn" maxlength="140" placeholder="Escribe un mensaje…" autocomplete="off"><button>Enviar</button></form>
   </div>
 </div>
+
+<div id="musicDrawer" class="side">
+  <div class="tabs"><button class="on">🎵 Música de la mesa</button><button class="close" id="musicClose">✕</button></div>
+  <div class="mscroll">
+    <div class="ytbox"><div id="ytp"></div><div class="ytcover" id="ytCover"></div></div>
+    <div id="mNow"></div>
+    <div class="mrow"><button class="btn dark sm" id="mMute">🔊 Sonido de la música</button><input type="range" id="mVol" min="0" max="100" value="70"></div>
+    <div class="sect sm">Cola · una canción por jugador</div>
+    <div id="mQueue"></div>
+    <div class="sect sm">Pon tu canción</div>
+    <form class="chatin" id="mSearchForm" style="padding:0"><input id="mSearch" maxlength="80" placeholder="Busca canción o artista…" autocomplete="off"><button>Buscar</button></form>
+    <div id="mResults"></div>
+  </div>
+</div>
+
 <div id="menu" class="menu hidden"></div>
-<input type="file" id="phFileGame" accept="image/*" hidden>
+<input type="file" id="phFileProf" accept="image/*" hidden>
 <div id="toast"></div>
 <div id="yourturn">TU TURNO</div>
+<div id="voiceAudio" hidden></div>
 
 <script src="/decks.js"></script>
 <script src="/app.js"></script>
