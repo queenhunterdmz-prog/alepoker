@@ -148,10 +148,41 @@ function account(u) {
   return {
     ...publicUser(u), uname: u.uname, chips: u.chips, table: u.table && rooms.has(u.table) ? u.table : null, tableStack: u.tableStack,
     xp: u.xp, xpLevel: xpToReach(L), xpNext: xpToReach(L + 1), daily: u.lastDaily !== today(), dailyAmount: dailyAmount(L),
-    rescue: u.chips + u.tableStack < 200 && Date.now() - (u.lastRescue || 0) > RESCUE_MS, rescueAmount: RESCUE,
+    rescue: u.chips + u.tableStack < 200 && Date.now() - (u.lastRescue || 0) > RESCUE_MS, rescueAmount: RESCUE, rev: u.rev || 0,
   };
 }
 const fmt = n => Number(n).toLocaleString('es-MX');
+
+// ── Respaldo firmado de la cuenta guardado en el celular del jugador ──
+// Sin base de datos el servidor gratis pierde las cuentas al reiniciarse; el celular las devuelve.
+const bkSig = data => crypto.createHmac('sha256', SECRET).update('bk.' + data).digest('base64url');
+function backupOf(u) {
+  const { photo, fromBackup, ...rest } = u;
+  const data = Buffer.from(JSON.stringify({ ...rest, chips: u.chips + (u.tableStack || 0), tableStack: 0, table: null })).toString('base64url');
+  return data + '.' + bkSig(data);
+}
+function restoreCmd(body) {
+  const [data, sig] = String(body.b || '').split('.');
+  const good = data ? bkSig(data) : '';
+  if (!sig || sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return { error: 'Respaldo no válido' };
+  let d;
+  try { d = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch (e) { return { error: 'Respaldo no válido' }; }
+  if (!d || !d.id || !d.uname) return { error: 'Respaldo no válido' };
+  const cur = store.users.get(d.id);
+  const other = store.byName.get(d.uname);
+  if (other && other.id !== d.id) return { ok: true, kept: true };
+  const photo = decodePhoto(body.photo);
+  if (cur) {
+    // Solo se cambia por un respaldo más nuevo si la cuenta también vino de un respaldo y no está jugando
+    if (!cur.fromBackup || (cur.rev || 0) >= (d.rev || 0) || cur.table) return { ok: true, kept: true };
+    Object.assign(cur, d, { photo: cur.photo || photo, fromBackup: true });
+    store.save(cur);
+    return { ok: true, updated: true };
+  }
+  const u = { ...d, photo, photoV: photo ? d.photoV || 1 : 0, tableStack: 0, table: null, fromBackup: true };
+  store.add(u); store.save(u);
+  return { ok: true, restored: true };
+}
 
 const loginFails = new Map();
 function authCmd(cmd, body) {
@@ -644,7 +675,7 @@ function view(room, me) {
     board: room.board, seats, showdown: room.showdown, log: room.log.slice(-30), chat: room.chat.slice(-40),
     evs: room.evs, anim: room.anim, myHand, revealAll: room.revealAll, music: musicState(room),
     canRaise: BETTING.includes(room.phase) && room.turn === me.seat && canRaise(room, me),
-    account: u ? { chips: u.chips, level: level(u), xp: u.xp, xpLevel: xpToReach(level(u)), xpNext: xpToReach(level(u) + 1) } : null,
+    account: u ? { rev: u.rev || 0, chips: u.chips, level: level(u), xp: u.xp, xpLevel: xpToReach(level(u)), xpNext: xpToReach(level(u) + 1) } : null,
   };
   const q = room.sig.get(me.id);
   if (q && q.length) { out.sig = q.splice(0); }
@@ -767,11 +798,13 @@ async function handle(body) {
   const cmd = String(body.cmd || '');
   const a = authCmd(cmd, body);
   if (a) return a;
+  if (cmd === 'restore') return restoreCmd(body);
   const u = userFromToken(body.auth);
   if (!u) return { error: 'Tu sesión terminó, vuelve a entrar', auth: false };
 
   // ── Cuenta ──
   switch (cmd) {
+    case 'backup': return { b: backupOf(u), rev: u.rev || 0, photoV: u.photo ? u.photoV : 0, photo: body.withPhoto && u.photo ? u.photo : undefined };
     case 'me': return { me: account(u), tiers: Object.values(TIERS), blinds: PRIVATE_BLINDS, throws: THROWS, gifts: GIFTS, ice: iceServers() };
     case 'daily': {
       if (u.lastDaily === today()) return { error: 'Ya cobraste tu bono de hoy, vuelve mañana' };
@@ -1063,6 +1096,7 @@ setInterval(() => {
 async function main() {
   await store.init();
   SECRET = store.secret();
+  if (process.env.RENDER && !process.env.SECRET && !process.env.DATABASE_URL) console.warn('⚠️  Falta la variable SECRET: los respaldos de cuentas no sobrevivirán un reinicio');
   // Si el servidor se reinició, las fichas que estaban en mesas regresan a cada cuenta
   for (const u of store.users.values()) {
     if (u.tableStack > 0 || u.table) { u.chips += u.tableStack || 0; u.tableStack = 0; u.table = null; store.save(u); }
