@@ -1,6 +1,6 @@
 // Service worker de ALEPOKER: permite instalarla como app.
 // Siempre intenta la red primero (el juego es en vivo); si no hay conexión muestra lo guardado.
-const CACHE = 'alepoker-v5';
+const CACHE = 'alepoker-v6';
 const SHELL = ['/', '/index.html', '/app.css', '/app.js', '/decks.js', '/trophies.js', '/logo.jpg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -21,3 +21,4 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request).then(r => r || caches.match('/')))
   );
 });
+// v6: la app se actualiza sola
