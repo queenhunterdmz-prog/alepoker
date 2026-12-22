@@ -28,7 +28,7 @@ async function init() {
   }
 }
 
-function save(u) { dirty.add(u.id); if (!timer) timer = setTimeout(flush, 1500); }
+function save(u) { u.rev = (u.rev || 0) + 1; dirty.add(u.id); if (!timer) timer = setTimeout(flush, 1500); }
 
 async function flush() {
   timer = null;
