@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ALEPOKER · Póker con amigos</title>
+<meta name="description" content="Póker Texas Hold'em en línea con tus amigos">
+<meta name="theme-color" content="#080b10">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ALEPOKER">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@700;800;900&family=Oswald:wght@500;600;700&family=Fredoka:wght@600;700&family=Bungee&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- PORTADA -->
+<section id="home">
+  <div class="home">
+    <div class="hero">
+      <div class="mark" id="heroMark"></div>
+      <h1><b>ALE</b>POKER</h1>
+      <p>Texas Hold'em en línea con tus amigos</p>
+      <div class="fan" id="fan"></div>
+    </div>
+
+    <div class="box">
+      <div class="profile">
+        <label class="ph-up" id="phUp" title="Subir foto">
+          <span id="phPrev"></span>
+          <span class="cam"><svg class="i" viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13" r="4"/></svg></span>
+          <input type="file" id="phFile" accept="image/*" hidden>
+        </label>
+        <div class="grow">
+          <span class="lbl">Tu nombre</span>
+          <input class="field" id="name" maxlength="14" placeholder="¿Cómo te dicen?" autocomplete="off">
+          <button class="linkbtn" id="emoToggle">o elige un personaje ▾</button>
+          <button class="linkbtn hidden" id="phRemove" style="margin-left:10px;color:var(--muted)">Quitar foto</button>
+        </div>
+      </div>
+      <div class="emojis-pick hidden" id="avatars"></div>
+    </div>
+
+    <div class="box" style="padding:12px 14px">
+      <button class="deckrow" id="deckBtnHome">
+        <span class="mini3" id="deckPrevHome"></span>
+        <span class="t"><b id="deckNameHome">Baraja</b><span>Elige el diseño de tus cartas</span></span>
+        <span class="chev">›</span>
+      </button>
+    </div>
+
+    <button class="btn dark hidden" id="installBtn">📲 Instalar ALEPOKER en mi cel</button>
+    <button class="btn dark hidden" id="resumeBtn" style="margin-top:10px"></button>
+    <button class="btn gold" id="createBtn" style="margin-top:10px">Crear mesa nueva</button>
+    <div class="divider">o únete a la mesa de un amigo</div>
+    <div class="joinrow">
+      <input class="field" id="codeIn" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
+      <button class="btn gold" id="joinBtn">Entrar</button>
+    </div>
+    <div class="foot">Juego entre amigos · sin dinero real</div>
+  </div>
+</section>
+
+<!-- JUEGO -->
+<section id="game" class="hidden">
+  <div class="topbar">
+    <div class="mark" id="topMark"></div>
+    <div class="tinfo">
+      <div class="t1"><span class="dot" id="conn"></span><span id="tCode">Mesa</span></div>
+      <div class="t2" id="tMeta"></div>
+    </div>
+    <div class="sp"></div>
+    <button class="ib gold" id="inviteBtn"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M19 8v6M16 11h6"/></svg><span class="lt">Invitar</span></button>
+    <button class="ib" id="chatBtn"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="badge hidden" id="chatBadge">0</span></button>
+    <button class="ib" id="menuBtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+
+  <div id="stage">
+    <div id="tablewrap">
+      <div class="rail"></div>
+      <div class="felt"></div>
+      <div class="watermark">ALEPOKER</div>
+      <div id="center">
+        <div class="pot" id="pot"></div>
+        <div class="board" id="board"></div>
+        <div class="banner" id="banner"></div>
+      </div>
+      <div id="seats"></div>
+    </div>
+  </div>
+
+  <div id="mine"></div>
+</section>
+
+<div id="lobby" class="overlay hidden"><div class="panel" id="lobbyPanel"></div></div>
+<div id="deckModal" class="overlay hidden"><div class="panel">
+  <h2>Elige tu baraja</h2>
+  <div class="sub">Solo cambia cómo ves tú las cartas</div>
+  <div class="decks" id="deckGrid"></div>
+  <button class="btn gold" style="margin-top:14px" data-close="#deckModal">Listo</button>
+</div></div>
+<div id="rules" class="overlay hidden"><div class="panel">
+  <h2>¿Qué mano gana?</h2>
+  <div class="sub">De la más fuerte a la más débil. Juegas con tus 2 cartas + las 5 de la mesa: cuenta la mejor combinación de 5.</div>
+  <div class="ranks" id="ranks"></div>
+  <button class="btn gold" style="margin-top:14px" data-close="#rules">Entendido</button>
+</div></div>
+<div id="iosHelp" class="overlay hidden"><div class="panel">
+  <h2>Instálala en tu iPhone</h2>
+  <div class="sub">Queda con su ícono en tu pantalla, como cualquier app</div>
+  <div class="ranks">
+    <div class="rk"><span class="n">1</span><span class="t">Abre este link en Safari</span></div>
+    <div class="rk"><span class="n">2</span><span class="t">Toca el botón Compartir ⬆️</span></div>
+    <div class="rk"><span class="n">3</span><span class="t">Elige "Agregar a pantalla de inicio" ➕</span></div>
+    <div class="rk"><span class="n">4</span><span class="t">Toca Agregar. ¡Listo! 🃏</span></div>
+  </div>
+  <button class="btn gold" style="margin-top:14px" data-close="#iosHelp">Entendido</button>
+</div></div>
+
+<div id="drawer">
+  <div class="tabs">
+    <button class="on" data-tab="chat">Chat</button>
+    <button data-tab="log">Historial</button>
+    <button class="close" id="drawerClose">✕</button>
+  </div>
+  <div class="msgs" id="msgs"></div>
+  <div id="chatTools">
+    <div class="quickemo" id="quickemo"></div>
+    <form class="chatin" id="chatForm"><input id="chatIn" maxlength="140" placeholder="Escribe un mensaje…" autocomplete="off"><button>Enviar</button></form>
+  </div>
+</div>
+<div id="menu" class="menu hidden"></div>
+<input type="file" id="phFileGame" accept="image/*" hidden>
+<div id="toast"></div>
+<div id="yourturn">TU TURNO</div>
+
+<script src="/decks.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
