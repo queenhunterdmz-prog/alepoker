@@ -1,0 +1,13 @@
+{
+  "name": "alepoker",
+  "version": "1.0.0",
+  "description": "ALEPOKER · Póker Texas Hold'em en línea con amigos",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
